@@ -2,7 +2,7 @@
  * tests (node --test). Everything the page shows about a mark, a letter, a target or a
  * GPA comes from here.
  *
- * A course is a list of assessments, as in a grading spreadsheet: each has a name, a
+ * A course is a list of assessments: each has a name, a
  * weight (percent of the course), a number of items (quizzes, labs...) and one mark per
  * item. A mark is typed as a percentage ("85", "85%"), a score ("17/20") or "ex"
  * (excused: that item doesn't count and the others share its weight).

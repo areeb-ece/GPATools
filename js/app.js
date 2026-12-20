@@ -169,41 +169,6 @@ const App = (function () {
     return h("div", { class: "ipanel" }, ...groups, h("div", { class: "acts" }, add));
   }
 
-  function sheetPanel(close) {
-    const out = h("div", { class: "ipreview", "aria-live": "polite" });
-    async function read(file) {
-      out.replaceChildren(h("p", { class: "sd-hint", text: "Reading…" }));
-      let parsed;
-      try {
-        const wb = await GTSheet.readXlsx(await file.arrayBuffer());
-        parsed = GTSheet.toCourses(wb);
-      } catch (e) {
-        out.replaceChildren(h("p", { class: "sd-error", role: "alert", text: (e && e.message) || "That file couldn't be read." }));
-        return;
-      }
-      const list = parsed.courses || [];
-      if (!list.length) { out.replaceChildren(h("p", { class: "sd-error", role: "alert", text: "No courses were found in that file." }), ...(parsed.notes || []).map((n) => h("p", { class: "sd-hint", text: n }))); return; }
-      const boxes = list.map((c) => {
-        const inp = h("input", { type: "checkbox", checked: true });
-        const what = c.final && c.final.letter ? c.final.letter : `${(c.rows || []).length} assessments`;
-        return { c, inp, el: h("label", { class: "sd-check pick" }, inp, h("span", {}, h("span", { class: "code", text: c.code || c.title || "Untitled course" }), c.code && c.title ? " " + c.title : "", h("span", { class: "from", text: ` ${c.from || ""}` }), h("span", { class: "sd-tag sd-plain", text: what }))) };
-      });
-      const add = h("button", { type: "button", class: "sd-btn sd-primary", onclick: () => {
-        const have = new Set(Store.data.courses.map((c) => c.id));
-        const picked = Store.clean({ courses: boxes.filter((b) => b.inp.checked).map((b) => b.c) }).courses;
-        if (!picked.length) return;
-        for (const c of picked) { if (have.has(c.id)) c.id = Store.uid(); Store.data.courses.push(c); }
-        Store.commit();
-        close();
-        setHash("#/overview");
-        render({ title: true });
-        toast("Added the courses from the spreadsheet");
-      } }, "Add selected");
-      out.replaceChildren(...boxes.map((b) => b.el), ...(parsed.notes || []).map((n) => h("p", { class: "sd-hint", text: n })), h("div", { class: "acts" }, add));
-    }
-    return h("div", { class: "ipanel" }, fileWell("impXlsx", ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", read, "Choose an .xlsx file"), out);
-  }
-
   function backupPanel(close) {
     const out = h("div", { class: "ipreview", "aria-live": "polite" });
     async function read(file) {
@@ -240,7 +205,6 @@ const App = (function () {
     const dlg = h("dialog", { class: "sd-dialog import", "aria-labelledby": "impTitle" });
     const close = () => dlg.close();
     const defs = [{ id: "cal", label: "OTU Calendar", make: calendarPanel }];
-    if (window.GTSheet && GTSheet.readXlsx && GTSheet.toCourses) defs.push({ id: "xlsx", label: "Spreadsheet (.xlsx)", make: sheetPanel });
     defs.push({ id: "json", label: "Backup (.json)", make: backupPanel });
     const hasSchedule = Object.keys(OTUSuite.readSchedule().terms).length > 0;
     let sel = defs.find((d) => d.id === tab) ? tab : hasSchedule ? "cal" : defs[1].id;

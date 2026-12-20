@@ -18,7 +18,7 @@ A grade and GPA calculator for Ontario Tech students, right in your browser.
 
 ## About
 
-GPA Tools works out where your marks stand. It shows what each course is worth so far, what you need on the final for each letter grade, and your term GPA and cGPA. It follows the layout of the grade spreadsheet I used to keep: rows of assessments, each with a mark and a weight, with bonus rows that go past 100%. It can also import that spreadsheet. It's part of a small suite with [PrereqFlow](https://areeb-ece.github.io/prereqflow/) and [OTU Calendar](https://areeb-ece.github.io/otucalendar/): your timetable creates the courses, and your grades show up on your prerequisite chart. It's a static site with no build step and no server, and your grades never leave the browser.
+GPA Tools works out where your marks stand. It shows what each course is worth so far, what you need on the final for each letter grade, and your term GPA and cGPA. Each course is a list of assessments, each with a mark and a weight, and bonus rows can go past 100%. It's part of a small suite with [PrereqFlow](https://areeb-ece.github.io/prereqflow/) and [OTU Calendar](https://areeb-ece.github.io/otucalendar/): your timetable creates the courses, and your grades show up on your prerequisite chart. It's a static site with no build step and no server, and your grades never leave the browser.
 
 ## Screenshots
 
@@ -28,7 +28,7 @@ GPA Tools works out where your marks stand. It shows what each course is worth s
 
 ## Features
 
-- Courses as rows of assessments, as in a spreadsheet
+- Courses as rows of assessments
   - Weight, number of items, and one mark per item, typed as `85`, `85%`, `17/20` or `ex` (excused)
   - Best *n* of *m* (drop the lowest marks) and weight by rank (the better midterm counts more)
   - Bonus marks: an assessment marked as extra credit (on top of 100%), or a flat bonus on the course mark
@@ -45,7 +45,6 @@ GPA Tools works out where your marks stand. It shows what each course is worth s
 - Final grades typed straight in (a letter, with an optional percentage) for past courses
 - Import
   - Your term's courses from OTU Calendar
-  - A grade spreadsheet (`.xlsx`): course tables with *Assessment / Mark / Value* columns and a master sheet of letter grades
   - A `.json` backup saved from GPA Tools
 - Program page (from PrereqFlow): every course in your program by semester, graded, in progress, completed without a grade, or left; and the average needed on the courses left to reach a target cGPA
 - Delete with Undo; everything is saved in this browser as you type
@@ -66,9 +65,8 @@ GPA Tools keeps its own data under `gpatools.v1`. The shared settings (theme, ac
 
 - JavaScript, HTML, CSS (no framework, no build step)
 - No runtime dependencies (`package.json` lists none); app version 1.0.0
-- Spreadsheet import is self-written: a ZIP reader using the browser's `DecompressionStream`, plus an XML cell reader and a small formula evaluator
 - Fonts: mononoki (Matthias Tellen, SIL Open Font License 1.1, in `assets/fonts/`) and Libre Franklin (from the shared `/design/` files)
-- Dev/test: Node's built-in test runner (`node --test`), Playwright 1.56.1 with Chromium (installed with `--no-save`, used by CI), Python 3 with openpyxl (only to regenerate the spreadsheet test fixture)
+- Dev/test: Node's built-in test runner (`node --test`), Playwright 1.56.1 with Chromium (installed with `--no-save`, used by CI)
 - Node 22 (used by CI)
 
 ### How it's put together
@@ -78,13 +76,11 @@ index.html                 page, Content Security Policy, shared design links
 css/style.css              this page's layout and parts, using the shared tokens only
 js/grades.js               the grade engine: marks, letters, targets, GPA and repeats (pure, no DOM)
 js/suite.js                the data shared with OTU Calendar and PrereqFlow (same file in all three repos)
-js/sheet.js                .xlsx reader and spreadsheet → courses
 js/store.js                saved data (gpatools.v1) and the grades published for the other tools
 js/views.js                sidebar, Overview, Course and Program pages
 js/app.js                  routing, header actions, import dialog, toast with Undo
 js/theme.js                offline fallback: links assets/design/ and restores light/dark
 assets/design/             offline copy of the shared tokens.css and ui.css (never edited)
-scripts/make-fixture.py    builds the fictional spreadsheet in tests/fixtures/
 tests/*.test.js            unit tests (node --test)
 tests/browser-check.js     end-to-end check in Chromium (Playwright)
 tests/serve.js             serves the site at /GPATools/ as GitHub Pages does
@@ -125,15 +121,9 @@ To check against the real shared design, point `DESIGN_DIR` at the portfolio's d
 DESIGN_DIR=../areeb-ece.github.io/public/design npm run test:browser
 ```
 
-To rebuild the fictional spreadsheet used by the importer's tests:
-
-```bash
-python3 scripts/make-fixture.py
-```
-
 ## Usage
 
-1. Add a course, or import one. Courses can come from OTU Calendar (import your schedule there first), from your grade spreadsheet, or from a backup.
+1. Add a course, or import one. Courses can come from OTU Calendar (import your schedule there first) or from a backup.
 2. Add its assessments from the course outline: a name, a weight and the number of items. Then type marks as they come back.
 3. Open an assessment's options (⋯) to mark it as the final exam, require a pass mark on it, drop the lowest marks, weight by rank, or make it extra credit.
 4. Read **Needed on the final** to see the mark you need on the final for each letter.

@@ -15,7 +15,7 @@ computer or a phone, usually from areeb-ece.github.io or from PrereqFlow or OTU 
 
 ## Product Purpose
 
-A grade calculator that follows a student's own spreadsheet: assessments with weights,
+A grade calculator built around a course's assessments: weights,
 marks typed as scores, bonus marks, dropped lowest marks, ranked weights. It shows the
 current and projected mark, the mark needed on the final for each letter (including a
 final that must be passed on its own), and the cGPA across terms with repeated courses
@@ -35,13 +35,13 @@ counted once. Success: the student enters their marks once and trusts the number
 - Scale: Ontario Tech's undergraduate grading scale (A+ 4.3 to F 0). Rounding to a whole
   percent before the letter is a setting, because the policy doesn't say.
 - Repeats: of several attempts at one course, the one with the most grade points counts.
-- Input: typed marks, a transcript letter, a backup `.json`, or a spreadsheet (`.xlsx`).
+- Input: typed marks, a transcript letter, a course list from OTU Calendar, or a backup `.json`.
 - Served at areeb-ece.github.io/GPATools/ from its own repo; static, no build step.
 
 ## Capabilities and Constraints
 
 - Courses by term, per-course assessments, final-grade mode, final-exam targets, program
-  view with a target cGPA, import (OTU Calendar, .xlsx, .json) and Save .json.
+  view with a target cGPA, import (OTU Calendar, .json) and Save .json.
 - Strict CSP, no dependencies, no inline styles. Uses the shared design system.
 - Shared storage keys: reads `otu.schedule.v1`, `prereqflow.session.v2`,
   `prereqflow.plan.v1`; writes `otu.grades.v1` and its own `gpatools.v1`.
@@ -64,7 +64,7 @@ counted once. Success: the student enters their marks once and trusts the number
 
 1. Privacy is shown, not claimed: grades never leave the tab.
 2. No silent loss: every change is saved, every delete can be undone.
-3. Show the working: the same numbers a spreadsheet would, with the rule behind them.
+3. Show the working: every number comes with the rule behind it.
 4. One family: looks and data match the portfolio and the other two tools.
 
 ## Accessibility & Inclusion
