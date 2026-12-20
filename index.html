@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Everything runs inside this tab. connect-src 'none' means the page cannot send
+     your grades (or anything else) over the network, even by mistake. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GPA Tools</title>
+<meta name="description" content="Work out your course marks, what you need on the final, and your cGPA at Ontario Tech. Linked to PrereqFlow and OTU Calendar. Runs entirely in your browser; your grades are never uploaded.">
+<meta name="author" content="areeb">
+<link rel="canonical" href="https://areeb-ece.github.io/GPATools/">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/mononoki-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/mononoki-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The look comes from the shared design system at areeb-ece.github.io/design/ (the same
+     address, so the security policy allows it): tokens.css (themes and scales), ui.css (the
+     sd- components, settings panel and night sky), fonts.css (Libre Franklin), and the
+     visitor's saved settings, shared by all the sites. When /design/ doesn't load,
+     js/theme.js links the copy in assets/design/ instead. css/style.css is this page's own
+     layout and loads last. -->
+<link rel="stylesheet" href="/design/tokens.css">
+<link rel="stylesheet" href="/design/ui.css">
+<link rel="stylesheet" href="/design/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+<script src="/design/theme.js"></script>
+<script src="js/theme.js"></script>
+</head>
+<body>
+<a class="skip sd-btn sd-primary" href="#main">Skip to the page</a>
+<div class="app" id="app">
+  <header class="sd-bar bar">
+    <div class="brand">
+      <h1 class="sd-wordmark">GPA<span>/</span>TOOLS</h1>
+      <a class="by" href="https://areeb-ece.github.io/" rel="noopener noreferrer">by areeb</a>
+    </div>
+    <span class="sd-grow"></span>
+    <div class="actions" role="group" aria-label="Your grades">
+      <button class="sd-btn sd-primary" id="btnAdd" type="button">Add course</button>
+      <button class="sd-btn" id="btnImport" type="button" aria-haspopup="dialog">Import</button>
+      <button class="sd-btn" id="btnSave" type="button" title="Download a backup of everything saved here">Save .json</button>
+    </div>
+    <div class="util">
+      <span class="design-slot" data-design-settings></span>
+      <button class="sd-btn theme" id="btnTheme" type="button" title="Switch between the dark and light sheet" hidden>Light</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side" id="side">
+      <button class="sd-btn side-toggle" id="sideToggle" type="button" aria-expanded="false" aria-controls="sideBody">Courses</button>
+      <div class="side-body" id="sideBody">
+        <nav aria-label="Courses" id="nav"></nav>
+        <p class="privacy sd-hint">Your grades stay in this browser. Nothing is uploaded.<br>Not an official Ontario Tech tool.</p>
+      </div>
+    </aside>
+    <main class="stage" id="main" data-sky tabindex="-1"><div class="pagescroll" id="page"></div></main>
+  </div>
+</div>
+<div class="sd-toast toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/grades.js"></script>
+<script src="js/suite.js"></script>
+<script src="js/sheet.js"></script>
+<script src="js/store.js"></script>
+<script src="js/views.js"></script>
+<script src="/design/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

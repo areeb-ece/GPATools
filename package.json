@@ -1,0 +1,14 @@
+{
+  "name": "gpatools",
+  "version": "1.0.0",
+  "description": "A grade and GPA calculator for Ontario Tech students: per-course assessments, final-exam targets, cGPA with repeats, linked to PrereqFlow and OTU Calendar. Runs entirely in the browser.",
+  "private": true,
+  "author": "areeb",
+  "homepage": "https://areeb-ece.github.io/GPATools/",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "test:browser": "node tests/browser-check.js",
+    "serve": "node tests/serve.js"
+  }
+}
