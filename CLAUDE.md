@@ -10,7 +10,6 @@ https://areeb-ece.github.io/GPATools/. `PRODUCT.md` says who it is for and what 
   letter, target and GPA shown comes from here. Header comment has the data model.
 - `js/suite.js`: the localStorage contract shared by the three tools (`OTUSuite`). It is
   copied byte-identical into `otucalendar` and `prereqflow`: never edit it here alone.
-- `js/sheet.js`: the .xlsx importer (`GTSheet`), pure.
 - `js/store.js`: saved data (`gpatools.v1`), cleaning of bad storage, publishing
   `otu.grades.v1` after every change.
 - `js/views.js`: sidebar, Overview, Course, Program pages. `js/app.js`: routing, header

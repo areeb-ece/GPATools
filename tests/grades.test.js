@@ -33,8 +33,8 @@ test("marks: percentages, scores, excused, errors", () => {
   assert.ok(GT.parseMark("3/0").error);
 });
 
-test("a spreadsheet-style course: weighted sum, bonus row over 100%", () => {
-  // like the spreadsheet: rows of mark × value, plus an unnamed 3% bonus row
+test("a course: weighted sum, bonus row over 100%", () => {
+  // rows of mark × weight, plus a 3% bonus row
   const c = course([
     row({ name: "Paper 1", weight: 10, marks: ["90"] }),
     row({ name: "Paper 2", weight: 10, marks: ["80"] }),
