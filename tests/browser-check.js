@@ -177,6 +177,84 @@ fs.mkdirSync(SHOTS, { recursive: true });
       assert.ok(g.courses["TEST 1000U"], "the new course is published by code");
       await clean("new course");
 
+      // a course half set up is in progress: the weight not listed is work still to come
+      const cgpa = (await grades(page)).cgpa;
+      await page.click("#btnAdd");
+      await page.waitForSelector("#cCode");
+      await page.fill("#cCode", "TEST 3000U");
+      const add = async (name, weight, mark) => {
+        await page.locator("button:visible", { hasText: "Add assessment" }).click();
+        const r = page.locator("tr.arow").last();
+        await r.locator("input[placeholder='Assessment']").fill(name);
+        await r.locator('td[data-label="Weight %"] input').fill(weight);
+        await r.locator("input.mark").fill(mark);
+        return r;
+      };
+      await add("Midterm", "30", "90");
+      const res = () => text(page.locator(".res"));
+      assert.match(await res(), /Current90%/, "90 on the only mark reads 90%");
+      assert.match(await res(), /Letter so farA\+/, "the letter is so far, not final");
+      assert.match(await res(), /27–97%/, "the range covers the weight not listed");
+      assert.doesNotMatch(await res(), /Final mark/);
+      assert.ok(await page.isVisible("h3:has-text('Needed on the work left')"), "targets for the weight not listed");
+      g = await grades(page);
+      assert.deepEqual([g.courses["TEST 3000U"].letter, g.courses["TEST 3000U"].percent, g.courses["TEST 3000U"].final], ["A+", 90, false], "published as in progress");
+      assert.equal(g.cgpa, cgpa, "it isn't in the cGPA");
+
+      // over 100%: no mark, no letter, nothing published
+      const extra = await add("Essay", "80", "90");
+      assert.match(await res(), /add up to 100%/, "asks for the weights to be fixed");
+      assert.doesNotMatch(await res(), /Final mark|Letter|Range/);
+      assert.equal(await page.locator("h3:has-text('Needed on')").isVisible(), false, "no targets until the weights are fixed");
+      g = await grades(page);
+      assert.equal(g.courses["TEST 3000U"], undefined, "no grade is published");
+      assert.equal(g.cgpa, cgpa);
+      await page.click("#nav a:has-text('Overview')");
+      await page.waitForSelector(".hero");
+      assert.ok(await page.isVisible("tr:has-text('TEST 3000U') >> text=Weights over 100%"), "Overview says why there's no mark");
+      await clean("weights over 100%");
+      await shot(page, "weights-over-100");
+      await navLink(page, "TEST 3000U").click();
+      await page.waitForSelector("table.assess");
+
+      // fixed: finished; and a typed final grade is finished whatever the weights say
+      await extra.locator('td[data-label="Weight %"] input').fill("70");
+      assert.match(await res(), /Final mark90%/, "finished once the weights make 100%");
+      assert.equal((await grades(page)).courses["TEST 3000U"].final, true);
+      await extra.locator('td[data-label="Weight %"] input').fill("80");
+      await page.click('[data-mode="final"]');
+      await page.selectOption("#cLetter", "A-");
+      g = await grades(page);
+      assert.deepEqual([g.courses["TEST 3000U"].letter, g.courses["TEST 3000U"].final], ["A-", true], "the typed grade is published as final");
+
+      // the needed mark is rounded up, so scoring it is enough
+      await page.click('[data-mode="marks"]');
+      const mid = page.locator("tr.arow").first();
+      await mid.locator('td[data-label="Weight %"] input').fill("40");
+      await mid.locator("input.mark").fill("81");
+      await extra.locator('td[data-label="Weight %"] input').fill("60");
+      await extra.locator("input.mark").fill("");
+      assert.match(await text(page.locator('.targets-table [data-letter="A-"]')), /^79\.34%$/, "A- needs 79.34%");
+      await extra.locator("input.mark").fill("79.34");
+      assert.match(await res(), /LetterA-/, "79.34 earns the A-");
+      await extra.locator("input.mark").fill("79.33");
+      assert.match(await res(), /Final mark79\.99%LetterB\+/, "a B+ never reads 80%");
+
+      // a repeat in progress: the grade already earned stands, here and in PrereqFlow
+      await page.fill("#cCode", "DEMO 1010U");
+      await page.press("#cCode", "Tab");
+      await extra.locator("input.mark").fill("");
+      g = await grades(page);
+      assert.deepEqual([g.courses["DEMO 1010U"].letter, g.courses["DEMO 1010U"].final], ["A-", true], "the finished attempt is published");
+      await page.click("#nav a:has-text('Overview')");
+      await page.waitForSelector(".hero");
+      assert.equal(await page.locator("tr:has-text('DEMO 1010U') >> text=Excluded").count(), 0, "neither attempt is excluded yet");
+      await page.locator("#nav a", { hasText: "DEMO 1010U" }).first().click();
+      await page.waitForSelector("table.assess");
+      await page.fill("#cCode", "TEST 3000U");
+      await page.press("#cCode", "Tab");
+      await clean("weights and needed marks");
+
       // final grade mode
       await page.click("#btnAdd");
       await page.waitForSelector("#cCode");

@@ -101,16 +101,17 @@ const Store = (function () {
     const proj = GT.gpa(data.courses, { round, projected: true });
     const res = {};
     for (const c of data.courses) res[c.id] = GT.courseResult(c, { round });
-    cache = { rev, official, proj, res, round };
+    cache = { rev, official, proj, res, round, standing: GT.standing(data.courses, official, proj) };
     return cache;
   }
 
-  // What the other tools read: the attempt of each course that counts, by course code.
+  // What the other tools read: each course's grade by course code. A finished attempt speaks
+  // for its course before one in progress.
   function publish() {
     const d = derived();
     const out = {};
     for (const c of data.courses) {
-      if (!String(c.code).trim() || c.counts === false || !d.proj.counted.has(c.id)) continue;
+      if (!String(c.code).trim() || c.counts === false || d.standing.current.get(GT.courseKey(c)) !== c.id) continue;
       const r = d.res[c.id];
       if (!r || !r.letter) continue;
       out[GT.normCode(c.code)] = { letter: r.letter, points: r.points, percent: r.percent === undefined ? null : r.percent, final: !!r.complete, term: c.term || "", credits: c.credits };

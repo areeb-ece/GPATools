@@ -44,6 +44,9 @@
   ];
   const EPS = 1e-9;
   const clean = (x) => Math.round(x * 1e9) / 1e9; // keep 0.1 + 0.2 from reading as 0.30000000000000004
+  // A mark that's needed, as shown: up to the next hundredth, so reaching the number shown
+  // always earns the letter. The allowance keeps 81.25 from becoming 81.26 through float error.
+  const roundUp = (x) => Math.ceil(x * 100 - 1e-7) / 100 + 0; // + 0: never -0
   const num = (v, d = 0) => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : d);
 
   // ── letters ───────────────────────────────────────────────────────────────
@@ -53,6 +56,13 @@
     if (percent === null || percent === undefined || !isFinite(percent)) return null;
     const p = round ? Math.round(clean(percent)) : clean(percent);
     return SCALE.find((b) => p >= b.min - EPS) || SCALE[SCALE.length - 1];
+  }
+  // A mark as shown: to the nearest hundredth, unless that would read as a letter it hasn't
+  // reached (79.998 is a B+, so it shows as 79.99 and not 80).
+  function showMark(percent, round) {
+    if (percent === null || percent === undefined || !isFinite(percent)) return null;
+    const near = Math.round(clean(percent) * 100) / 100;
+    return letterFor(near, round).min > letterFor(percent, round).min ? Math.floor(percent * 100 + 1e-7) / 100 : near;
   }
   function band(letter) {
     const l = String(letter || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -92,8 +102,14 @@
     const itemW = (i) => (ranks ? ranks[i] : keep > 0 ? eff / keep : 0);
     const graded = parsed.filter((p) => p.value !== undefined).map((p) => p.value).sort((a, b) => b - a);
     const used = graded.slice(0, keep);
-    let earned = 0, gradedW = 0;
-    used.forEach((v, i) => { earned += (v * itemW(i)) / 100; gradedW += itemW(i); });
+    const worth = (list) => list.slice(0, keep).reduce((a, v, i) => a + (v * itemW(i)) / 100, 0);
+    const earned = worth(used);
+    const gradedW = used.reduce((a, _, i) => a + itemW(i), 0);
+    // items with no mark yet, also when enough others are graded: a better one still replaces
+    // the worst kept mark, and moves the ranked weights
+    const open = slots - graded.length;
+    // what the row earns if every item with no mark yet scores x
+    const at = (x) => clean(open > 0 ? worth([...graded, ...Array(open).fill(x)].sort((a, b) => b - a)) : earned);
     const rowW = ranks ? ranks.reduce((a, b) => a + b, 0) : eff;
     return {
       weight: rowW,
@@ -103,7 +119,7 @@
       average: gradedW > EPS ? clean((earned / gradedW) * 100) : null,
       complete: keep === 0 || used.length >= keep,
       errors: parsed.map((p, i) => (p.error ? { item: i, error: p.error } : null)).filter(Boolean),
-      graded: used.length, keep, excused,
+      graded: used.length, keep, excused, open, marks: graded, at,
     };
   }
 
@@ -111,6 +127,9 @@
   // opts.round: round to a whole percent before the letter.
   // opts.assume: the percentage assumed on ungraded work for the projection (default:
   // the average on graded work so far).
+  // Weights under 100%: the part not listed yet counts as work still to come, so the course
+  // can't finish on the assessments typed so far. Over 100%: no mark means anything until the
+  // weights are fixed, so there is no projection and no letter.
   function courseResult(course, opts = {}) {
     const round = !!opts.round;
     const rows = Array.isArray(course.rows) ? course.rows : [];
@@ -123,27 +142,39 @@
     });
     const flat = num(course.bonus);
     const bonusPts = clean(earnedBonus + flat);
-    const remaining = clean(Math.max(0, totalW - gradedCore));
+    // each weight may be rounded to two decimals: 33.33 × 3 and 16.67 × 6 still make 100
+    const slack = 0.005 * rows.filter((r) => !r.isBonus).length + EPS;
+    const weightsOk = rows.length === 0 || Math.abs(totalW - 100) <= slack;
+    const overweight = !weightsOk && totalW > 100;
+    const missing = weightsOk || overweight ? 0 : clean(100 - totalW); // weight not listed yet
+    const remaining = clean(Math.max(0, totalW - gradedCore) + missing);
     const coreAvg = gradedCore > EPS ? clean((earnedCore / gradedCore) * 100) : null;
     // the assumption comes from opts (the caller's) or else the course's own (course.assume)
     const given = opts.assume !== undefined && opts.assume !== null ? opts.assume : course.assume;
     const assume = given !== undefined && given !== null && given !== "" && isFinite(given) ? +given : coreAvg;
     const secured = clean(earnedCore + bonusPts);
+    // the final mark if everything left scores x
+    const at = (x) => clean(rows.reduce((a, r, i) => a + (r.isBonus ? 0 : stats[i].at(x)), 0) + (missing * x) / 100 + bonusPts);
+    const done = weightsOk && rows.length > 0 && remaining < 0.005 && stats.every((s, i) => rows[i].isBonus || s.complete);
+    // below a pass mark, unless the course isn't over and a mark still to come can reach it
+    const canPass = (r, s) => !done && s.open > 0 && s.weight > EPS && (s.at(100) / s.weight) * 100 >= num(r.mustPass) - EPS;
     const failed = rows
       .map((r, i) => ({ r, s: stats[i] }))
-      .filter(({ r, s }) => !r.isBonus && r.mustPass !== null && r.mustPass !== undefined && r.mustPass !== "" && s.complete && s.average !== null && s.average < num(r.mustPass) - EPS)
+      .filter(({ r, s }) => !r.isBonus && r.mustPass !== null && r.mustPass !== undefined && r.mustPass !== "" && s.complete && s.average !== null && s.average < num(r.mustPass) - EPS && !canPass(r, s))
       .map(({ r, s }) => ({ id: r.id, name: r.name, average: s.average, mustPass: num(r.mustPass) }));
 
     const res = {
       rows: stats,
       totalW: clean(totalW),
-      weightsOk: Math.abs(totalW - 100) < 0.005 || rows.length === 0,
+      weightsOk,
+      overweight,
+      missing,
       bonusPts,
       current: coreAvg === null ? null : clean(coreAvg + bonusPts), // the mark on work graded so far
       secured, // the final mark if everything left scores 0
-      maximum: clean(secured + remaining), // ...if everything left scores 100
+      maximum: overweight ? null : at(100), // ...if everything left scores 100
       remaining,
-      projected: assume === null ? null : clean(secured + (remaining * assume) / 100),
+      projected: assume === null || overweight ? null : at(assume),
       assume,
       failed,
       errors: stats.some((s) => s.errors.length),
@@ -159,9 +190,9 @@
       res.percent = finPct;
       res.grade = finBand || letterFor(finPct, round);
     } else {
-      res.complete = rows.length > 0 && remaining < 0.005 && stats.every((s, i) => rows[i].isBonus || s.complete);
+      res.complete = done;
       res.percent = res.complete ? secured : res.projected;
-      res.grade = failed.length ? SCALE[SCALE.length - 1] : letterFor(res.percent, round);
+      res.grade = overweight ? null : failed.length ? SCALE[SCALE.length - 1] : letterFor(res.percent, round);
     }
     res.letter = res.grade ? res.grade.letter : null;
     res.points = res.grade ? res.grade.points : null;
@@ -169,35 +200,48 @@
   }
 
   // ── final exam targets ────────────────────────────────────────────────────
-  // What the final (or, with no final marked, everything still ungraded) needs for each
-  // letter. Other ungraded work is assumed at opts.assume (default: the average so far);
+  // What the final (or, with no final marked, everything still to come, listed or not) needs
+  // for each letter. Other ungraded work is assumed at opts.assume (default: the average so far);
   // ungraded bonus counts for nothing. A final with mustPass can't go below that mark.
   function finalTargets(course, opts = {}) {
     if (course.final && (band(course.final.letter) || (course.final.percent !== null && course.final.percent !== undefined && course.final.percent !== ""))) return null;
     const round = !!opts.round;
     const r = courseResult(course, opts);
+    if (r.complete || r.overweight) return null; // nothing left, or the weights need fixing first
     const rows = course.rows || [];
-    const open = rows.map((row, i) => ({ row, s: r.rows[i] })).filter(({ row, s }) => !row.isBonus && s.remainingW > EPS);
-    if (!open.length) return null;
-    const finals = open.filter(({ row }) => row.isFinal);
+    const open = rows.map((row, i) => ({ row, s: r.rows[i] })).filter(({ row, s }) => !row.isBonus && s.open > 0 && s.weight > EPS);
+    if (!open.length && r.missing <= EPS) return null;
+    const finals = open.filter(({ row, s }) => row.isFinal && s.remainingW > EPS);
     const subject = finals.length ? finals : open;
-    const others = finals.length ? open.filter(({ row }) => !row.isFinal) : [];
-    const subjW = subject.reduce((a, { s }) => a + s.remainingW, 0);
-    const otherW = others.reduce((a, { s }) => a + s.remainingW, 0);
+    const others = finals.length ? open.filter((o) => !finals.includes(o)) : [];
+    // weight not listed yet is other work when there's a final to solve for
+    const subjW = subject.reduce((a, { s }) => a + s.remainingW, 0) + (finals.length ? 0 : r.missing);
+    const otherW = others.reduce((a, { s }) => a + s.remainingW, 0) + (finals.length ? r.missing : 0);
     const assume = r.assume === null ? 0 : r.assume;
-    const base = r.secured + (otherW * assume) / 100;
+    // the final mark if the subject scores x: straight lines between the marks it already has,
+    // because past each of those x starts to replace it (best n of m) or outrank it
+    const base = r.secured - open.reduce((a, { s }) => a + s.earned, 0) + others.reduce((a, { s }) => a + s.at(assume), 0) + (finals.length ? (r.missing * assume) / 100 : 0);
+    const at = (x) => base + subject.reduce((a, { s }) => a + s.at(x), 0) + (finals.length ? 0 : (r.missing * x) / 100);
+    const knots = [...new Set([0, ...subject.flatMap(({ s }) => s.marks), 100])].filter((x) => x >= 0 && x <= 100).sort((a, b) => a - b);
+    const solve = (goal) => {
+      const k = knots.findIndex((x) => at(x) >= goal - EPS);
+      if (k < 0) return Infinity; // not even with 100
+      if (k === 0) return 0;
+      const lo = knots[k - 1], hi = knots[k];
+      return lo + ((goal - at(lo)) / (at(hi) - at(lo))) * (hi - lo);
+    };
     // the subject's pass mark: on the part still to come, the mark needed overall on that
     // assessment (a final is normally one item, so it's the same number)
     const floor = subject.reduce((m, { row }) => (row.mustPass !== null && row.mustPass !== undefined && row.mustPass !== "" ? Math.max(m, num(row.mustPass)) : m), 0);
     const targets = SCALE.filter((b) => b.points > 0).map((b) => {
       const goal = b.min - (round ? 0.5 : 0);
-      const raw = ((goal - base) / subjW) * 100;
-      const needed = clean(Math.max(raw, floor, 0));
+      const raw = solve(goal);
+      const needed = clean(Math.max(raw, floor));
       let status = "needed";
       if (r.failed.length) status = "failed";
       else if (needed > 100 + EPS) status = "unreachable";
       else if (raw <= EPS && floor === 0) status = "secured";
-      return { letter: b.letter, points: b.points, min: b.min, needed, byFloor: floor > 0 && floor >= raw, status };
+      return { letter: b.letter, points: b.points, min: b.min, needed: isFinite(needed) ? needed : null, byFloor: floor > 0 && floor >= raw, status };
     });
     return {
       on: finals.length ? "final" : "remaining",
@@ -256,6 +300,16 @@
     return { ...sum(graded.filter((g) => counted.has(g.c.id))), counted, excluded, byTerm };
   }
 
+  // Repeats as they stand: `excluded` holds only finished attempts replaced by a better
+  // finished one, and `current` the attempt each course's grade comes from (by courseKey).
+  // An attempt in progress speaks for a course only until there's a finished grade: its
+  // projected letter isn't earned yet, so it can't push out one that is.
+  function standing(courses, official = gpa(courses), projected = gpa(courses, { projected: true })) {
+    const current = new Map();
+    for (const set of [projected.counted, official.counted]) for (const c of courses) if (set.has(c.id)) current.set(courseKey(c), c.id);
+    return { excluded: official.excluded, current };
+  }
+
   // The average grade points needed on `credits` more credit hours to finish at `target`.
   function neededGpa(current, credits, target) {
     if (!(credits > 0)) return null;
@@ -264,5 +318,5 @@
     return clean((target * (cr + credits) - qp) / credits);
   }
 
-  return { SCALE, letterFor, band, parseMark, rowStats, courseResult, finalTargets, normCode, courseKey, gpa, neededGpa };
+  return { SCALE, roundUp, showMark, standing, letterFor, band, parseMark, rowStats, courseResult, finalTargets, normCode, courseKey, gpa, neededGpa };
 });

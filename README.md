@@ -32,7 +32,7 @@ GPA Tools works out where your marks stand. It shows what each course is worth s
   - Weight, number of items, and one mark per item, typed as `85`, `85%`, `17/20` or `ex` (excused)
   - Best *n* of *m* (drop the lowest marks) and weight by rank (the better midterm counts more)
   - Bonus marks: an assessment marked as extra credit (on top of 100%), or a flat bonus on the course mark
-  - A warning when the weights don't add up to 100%
+  - A warning when the weights don't add up to 100%. Under 100%, the rest counts as work still to come and the course stays in progress; over 100%, it shows no mark until the weights are fixed
 - Results: current mark on graded work, a projection (your average, or a percentage you choose, on the rest), and the range from scoring 0 to 100 on what's left
 - Final exam targets: the mark needed on the final for A+ (4.3), A (4.0), A- (3.7) and every other passing letter
   - A final that must be passed on its own: no target goes below its pass mark (50% by default), and a failed final fails the course
