@@ -22,6 +22,8 @@ const Views = (function () {
   }
   const f2 = (x) => String(+(+x).toFixed(2));
   const pct = (x) => (x === null || x === undefined || !isFinite(x) ? "—" : f2(x) + "%");
+  // a course mark: never rounded up into a letter it hasn't reached
+  const markTxt = (x) => pct(GT.showMark(x, Store.data.settings.round));
   const gpaTxt = (x) => (x === null || x === undefined ? "—" : (+x).toFixed(2));
   const pts = (x) => (x === null || x === undefined ? "—" : (+x).toFixed(1));
   const sr = (t) => h("span", { class: "sr" }, t);
@@ -102,17 +104,18 @@ const Views = (function () {
     const tg = (inProg ? d.proj : d.official).byTerm[t];
     const rows = list.map((c) => {
       const r = d.res[c.id];
-      const excl = d.proj.excluded[c.id];
+      const excl = d.standing.excluded[c.id];
       const better = excl ? Store.data.courses.find((x) => x.id === excl) : null;
       return h("tr", { class: excl || c.counts === false ? "muted" : "" },
         h("td", { class: "cname" },
           h("a", { href: "#/course/" + c.id }, h("span", { class: c.code ? "code" : "", text: courseName(c) })),
           c.code && c.title ? h("span", { class: "ctitle", text: c.title }) : null,
           !r.complete && r.letter ? h("span", { class: "sd-tag sd-plain", text: "In progress" }) : null,
+          r.overweight && !r.complete ? h("span", { class: "sd-tag sd-warn", text: "Weights over 100%" }) : null,
           excl ? h("span", { class: "sd-tag sd-warn", title: `The better attempt counts${better ? ": " + courseName(better) + ", " + termName(better.term) : ""}`, text: "Excluded" }) : null,
           c.counts === false ? h("span", { class: "sd-tag sd-plain", text: "Not counted" }) : null),
         h("td", { class: "sd-num", text: f2(c.credits) }),
-        h("td", { class: "sd-num", text: pct(r.percent) }),
+        h("td", { class: "sd-num", text: markTxt(r.percent) }),
         h("td", { class: "lt" }, letterTag(r)),
         h("td", { class: "sd-num", text: pts(r.points) }));
     });
@@ -236,19 +239,21 @@ const Views = (function () {
       const fig = (label, value, note) => h("div", { class: "fig" }, h("span", { class: "lbl", text: label }), h("b", { class: "val", text: value }), note ? h("span", { class: "note", text: note }) : null);
       const items = [];
       if (r.complete) {
-        if (r.percent !== null) items.push(fig("Final mark", pct(r.percent)));
+        if (r.percent !== null) items.push(fig("Final mark", markTxt(r.percent)));
         items.push(fig("Letter", r.letter || "—"), fig("Points", pts(r.points)));
+      } else if (r.overweight) {
+        items.push(h("p", { class: "sd-hint", text: "Fix the weights below so they add up to 100%. Your mark shows once they do." }));
       } else if (course.rows.length) {
-        items.push(fig("Current", pct(r.current), "on the work graded"));
+        items.push(fig("Current", markTxt(r.current), "on the work graded"));
         // with no assumption typed, the projection is the current mark: show it once
-        if (pct(r.projected) !== pct(r.current)) items.push(fig("Projected", pct(r.projected), `at ${pct(r.assume)} on the rest`));
+        if (markTxt(r.projected) !== markTxt(r.current)) items.push(fig("Projected", markTxt(r.projected), `at ${pct(r.assume)} on the rest`));
         if (r.letter) items.push(fig("Letter so far", r.letter, pts(r.points) + " points"));
-        items.push(fig("Range", `${f2(r.secured)}–${pct(r.maximum)}`, "if you score 0 or 100 on the rest"));
+        items.push(fig("Range", `${f2(r.secured)}–${markTxt(r.maximum)}`, "if you score 0 or 100 on the rest"));
       } else items.push(h("p", { class: "sd-hint", text: "Add assessments to see your mark." }));
       figs.replaceChildren(...items);
       fail.replaceChildren(...(r.failed.length ? [h("div", { class: "sd-callout sd-danger", role: "alert" },
         `Below the pass mark on ${r.failed.map((f) => `${f.name || "an assessment"} (${f2(f.average)}% < ${f2(f.mustPass)}%)`).join(", ")}: the course is failed`)] : []));
-      assumeRow.hidden = finalMode || r.complete || !course.rows.length;
+      assumeRow.hidden = finalMode || r.complete || r.overweight || !course.rows.length;
     }
 
     // ─ final grade mode
@@ -485,7 +490,7 @@ const Views = (function () {
         if (t.status === "secured") cell = h("span", { class: "sd-tag sd-ok", text: "Secured" });
         else if (t.status === "unreachable") cell = h("span", { class: "sd-tag sd-warn", text: "Out of reach" });
         else if (t.status === "failed") cell = h("span", { class: "sd-tag sd-danger", text: "Failed" });
-        else cell = [h("span", { text: pct(t.needed) }), t.byFloor ? h("span", { class: "floor", text: "pass mark" }) : null];
+        else cell = [h("span", { text: pct(GT.roundUp(t.needed)) }), t.byFloor ? h("span", { class: "floor", text: "pass mark" }) : null];
         return h("tr", {}, h("td", { class: "lt", text: t.letter }), h("td", { class: "sd-num", text: pts(t.points) }), h("td", { class: "sd-num needed", "data-letter": t.letter }, cell));
       }));
       const bits = [];
@@ -582,7 +587,7 @@ const Views = (function () {
       if (need > 4.3 + 1e-9) { out.replaceChildren(h("p", {}, h("span", { class: "sd-tag sd-danger", text: "Out of reach" }), " Even straight A+ on the courses left falls short of this target.")); return; }
       if (need <= 0) { out.replaceChildren(h("p", {}, h("span", { class: "sd-tag sd-ok", text: "Already there" }), " Your cGPA stays above this target whatever you score.")); return; }
       const band = GT.SCALE.slice().reverse().find((b) => b.points >= need - 1e-9);
-      out.replaceChildren(h("div", { class: "fig" }, h("span", { class: "lbl", text: "Needed on the courses left" }), h("b", { class: "big", text: gpaTxt(need) })),
+      out.replaceChildren(h("div", { class: "fig" }, h("span", { class: "lbl", text: "Needed on the courses left" }), h("b", { class: "big", text: gpaTxt(GT.roundUp(need)) })),
         h("p", { class: "sd-hint", text: `That average is about ${band.letter} (${pts(band.points)}).` }));
     };
     page.append(h("section", { class: "sd-card target", "aria-label": "Target cGPA" },

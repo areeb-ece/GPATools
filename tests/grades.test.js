@@ -216,3 +216,174 @@ test("a course's own assume stands in for opts.assume", () => {
   assert.equal(GT.courseResult(c, { assume: 100 }).projected, 90);
   assert.equal(GT.courseResult({ ...c, assume: null }).projected, 80);
 });
+
+test("weights under 100%: the rest is work still to come, so the course isn't finished", () => {
+  const c = course([row({ name: "Midterm", weight: 30, marks: ["90"] })], { code: "FICT 1010U" });
+  const r = GT.courseResult(c);
+  assert.ok(!r.weightsOk && !r.complete);
+  assert.equal(r.missing, 70);
+  assert.equal(r.remaining, 70);
+  near(r.current, 90);
+  near(r.secured, 27);
+  near(r.maximum, 97);
+  near(r.projected, 90);
+  near(r.percent, 90);
+  assert.equal(r.letter, "A+");
+  near(GT.courseResult(c, { assume: 60 }).projected, 27 + 42);
+
+  // the targets solve for what isn't listed yet
+  const t = GT.finalTargets(c);
+  assert.equal(t.on, "remaining");
+  assert.equal(t.weight, 70);
+  near(t.targets.find((x) => x.letter === "A+").needed, 90);
+  near(t.targets.find((x) => x.letter === "A").needed, (58 / 70) * 100);
+
+  // it stays out of the cGPA and counts only in the projection
+  assert.equal(GT.gpa([c]).gpa, null);
+  near(GT.gpa([c], { projected: true }).gpa, 4.3);
+
+  // listing the rest finishes it
+  const done = GT.courseResult({ ...c, rows: [...c.rows, row({ weight: 70, marks: ["80"] })] });
+  assert.ok(done.complete);
+  near(done.percent, 83);
+});
+
+test("weights under 100% with a final: what isn't listed is other work at the average", () => {
+  const c = course([row({ name: "Midterm", weight: 30, marks: ["80"] }), row({ name: "Final", weight: 40, isFinal: true })]);
+  const t = GT.finalTargets(c);
+  assert.equal(t.on, "final");
+  assert.equal(t.weight, 40);
+  assert.equal(t.othersWeight, 30);
+  // 24 secured + 24 on the unlisted 30% = 48; A (85) needs 37 of 40
+  near(t.targets.find((x) => x.letter === "A").needed, 92.5);
+});
+
+test("weights under 100%: no weight typed, only bonus, everything excused", () => {
+  const none = GT.courseResult(course([row({ marks: ["90"] })])); // used to read "0%, F"
+  assert.ok(!none.complete);
+  assert.equal(none.letter, null);
+  const bonus = GT.courseResult(course([row({ weight: 3, marks: ["100"], isBonus: true })]));
+  assert.ok(!bonus.complete);
+  assert.equal(bonus.letter, null);
+  // an assessment that's fully excused drops out: its weight has to go somewhere else
+  const ex = GT.courseResult(course([row({ weight: 95, marks: ["80"] }), row({ weight: 5, marks: ["ex"] })]));
+  assert.equal(ex.missing, 5);
+  assert.ok(!ex.complete);
+});
+
+test("weights over 100%: never finished, no letter, no targets", () => {
+  const c = course([row({ weight: 70, marks: ["90"] }), row({ weight: 60, marks: ["90"] })], { code: "FICT 1010U" });
+  const r = GT.courseResult(c);
+  assert.ok(r.overweight && !r.weightsOk && !r.complete);
+  for (const k of ["projected", "maximum", "percent", "letter", "points"]) assert.equal(r[k], null, k);
+  assert.equal(GT.gpa([c]).gpa, null);
+  assert.equal(GT.gpa([c], { projected: true }).gpa, null);
+  const open = course([row({ weight: 70, marks: ["90"] }), row({ weight: 60, isFinal: true })]);
+  assert.equal(GT.finalTargets(open), null);
+  // a bonus row may go past 100
+  assert.ok(GT.courseResult(course([row({ weight: 100, marks: ["90"] }), row({ weight: 5, marks: ["100"], isBonus: true })])).complete);
+});
+
+test("weights rounded to two decimals still make 100%", () => {
+  const even = (n, weight) => GT.courseResult(course(Array.from({ length: n }, () => row({ weight, marks: ["80"] }))));
+  for (const [n, w] of [[3, 33.33], [6, 16.67], [7, 14.29], [12, 8.33]]) assert.ok(even(n, w).complete, `${n} × ${w}`);
+  assert.ok(!even(3, 33.3).complete); // 99.9: a decimal is missing
+  assert.ok(!even(1, 99.99).complete);
+});
+
+test("a typed final grade counts as finished whatever the weights say", () => {
+  for (const weights of [[30], [70, 60]]) {
+    const c = course(weights.map((weight) => row({ weight, marks: ["90"] })), { final: { letter: "B", percent: null } });
+    const r = GT.courseResult(c);
+    assert.ok(r.entered && r.complete);
+    assert.equal(r.letter, "B");
+    near(GT.gpa([c]).gpa, 3.0);
+  }
+});
+
+test("needed marks round up to the next hundredth, exact values stay", () => {
+  const c = (mark) => course([row({ name: "Work", weight: 40, marks: ["81"] }), row({ name: "Final", weight: 60, marks: [mark], isFinal: true })]);
+  const need = GT.finalTargets(c("")).targets.find((x) => x.letter === "A-").needed;
+  assert.equal(GT.roundUp(need), 79.34);
+  assert.equal(GT.courseResult(c("79.33")).letter, "B+");
+  assert.equal(GT.courseResult(c("79.34")).letter, "A-");
+  // every hundredth is itself, also with the noise a calculation leaves
+  for (let i = 0; i <= 10000; i++) {
+    const x = i / 100;
+    assert.equal(GT.roundUp(x), x);
+    assert.equal(GT.roundUp(x + 1e-12), x);
+    assert.equal(GT.roundUp((x * 0.4) / 0.4), x);
+  }
+  // whatever the split and the marks, scoring the number shown earns the letter
+  for (const round of [false, true]) for (let w = 5; w <= 95; w += 7) for (let m = 41; m <= 99; m += 3) {
+    const rows = (f) => course([row({ weight: 100 - w, marks: [String(m)] }), row({ weight: w, marks: [f], isFinal: true })]);
+    for (const t of GT.finalTargets(rows(""), { round }).targets) {
+      if (t.status !== "needed") continue;
+      const got = GT.courseResult(rows(String(GT.roundUp(t.needed))), { round });
+      assert.ok(got.points >= t.points, `${t.letter} with ${w}% left after ${m}`);
+    }
+  }
+});
+
+test("best n of m: a mark still to come can replace a worse one", () => {
+  const quiz = (marks) => row({ name: "Quizzes", weight: 20, count: 5, drop: 1, marks });
+  const fin = (o) => row({ name: "Final", weight: 80, isFinal: true, ...o });
+  const four = ["80", "40", "80", "80", ""];
+  const r = GT.courseResult(course([quiz(four), fin()]));
+  near(r.secured, 14);
+  near(r.maximum, 17 + 80); // the fifth quiz at 100 replaces the 40
+  assert.equal(r.maximum, GT.courseResult(course([quiz(four.slice(0, 4).concat("100")), fin({ marks: ["100"] })])).percent);
+  near(GT.courseResult(course([quiz(four), fin()]), { assume: 100 }).projected, r.maximum);
+  // a low assumption doesn't pull a kept mark down
+  near(GT.courseResult(course([quiz(four), fin()]), { assume: 0 }).projected, 14);
+
+  // not out of reach while the fifth quiz can still lift it: 85 needs 5 of 7 left points
+  const c = course([row({ weight: 75, marks: ["92"] }), row({ name: "Quizzes", weight: 25, count: 5, drop: 1, marks: ["60", "20", "60", "60", ""] })]);
+  assert.ok(GT.courseResult(c).complete); // blank and dropped: it counts as skipped
+  const open = course([row({ weight: 60, marks: ["80"] }), row({ weight: 30, count: 2, ranks: [20, 10], marks: ["60", ""] }), row({ weight: 10 })]);
+  const t = GT.finalTargets(open);
+  for (const x of t.targets.filter((x) => x.status === "needed")) {
+    const m = String(GT.roundUp(x.needed));
+    const got = GT.courseResult({ ...open, rows: open.rows.map((q) => ({ ...q, marks: q.marks.length ? q.marks.map((k) => k || m) : [m] })) });
+    assert.ok(got.points >= x.points, `${x.letter} at ${m}`);
+  }
+  // 48 + 100 × 20% + 60 × 10% + 10 = 84: an A- is within reach, an A isn't
+  near(GT.courseResult(open).maximum, 84);
+  assert.equal(t.targets.find((x) => x.letter === "A-").status, "needed");
+  assert.equal(t.targets.find((x) => x.letter === "A").status, "unreachable");
+});
+
+test("a pass mark isn't failed while a mark still to come can reach it", () => {
+  const tests = (marks) => row({ name: "Tests", weight: 40, count: 3, drop: 1, marks, mustPass: 50 });
+  const open = row({ name: "Final", weight: 60, isFinal: true });
+  assert.equal(GT.courseResult(course([tests(["40", "40", ""]), open])).failed.length, 0);
+  assert.equal(GT.courseResult(course([tests(["40", "40", "40"]), open])).failed.length, 1);
+  assert.equal(GT.courseResult(course([tests(["40", "40", ""]), { ...open, marks: ["90"] }])).letter, "F"); // the course is over
+});
+
+test("a repeat in progress doesn't replace the grade already earned", () => {
+  const first = course([], { code: "FICT 1020U", term: "202601", final: { letter: "C+" } });
+  const again = (m) => course([row({ weight: 10, marks: [m] }), row({ weight: 90 })], { code: "FICT 1020U", term: "202609" });
+  for (const m of ["90", "20"]) {
+    const now = again(m);
+    const s = GT.standing([first, now]);
+    assert.deepEqual(s.excluded, {});
+    assert.equal(s.current.get("c:FICT 1020U"), first.id);
+  }
+  const better = course([], { code: "FICT 1020U", term: "202609", final: { letter: "A" } });
+  const s = GT.standing([first, better]);
+  assert.equal(s.excluded[first.id], better.id);
+  assert.equal(s.current.get("c:FICT 1020U"), better.id);
+  const only = again("90");
+  assert.equal(GT.standing([only]).current.get("c:FICT 1020U"), only.id);
+});
+
+test("a mark is never shown as reaching a letter it hasn't", () => {
+  assert.equal(GT.showMark(79.998), 79.99);
+  assert.equal(GT.showMark(79.99800000000001), 79.99);
+  assert.equal(GT.showMark(80), 80);
+  assert.equal(GT.showMark(76.666666667), 76.67);
+  assert.equal(GT.showMark(89.498), 89.5); // below an A+ either way
+  assert.equal(GT.showMark(89.498, true), 89.49); // rounding on: 89.5 would be an A+
+  assert.equal(GT.showMark(null), null);
+});
