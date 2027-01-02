@@ -387,3 +387,29 @@ test("a mark is never shown as reaching a letter it hasn't", () => {
   assert.equal(GT.showMark(89.498, true), 89.49); // rounding on: 89.5 would be an A+
   assert.equal(GT.showMark(null), null);
 });
+
+test("a course with no marks yet: the targets are on everything left, not out of reach", () => {
+  const rows = [row({ name: "Assignments", weight: 30, count: 4 }), row({ name: "Midterm", weight: 30 }), row({ name: "Final", weight: 40, isFinal: true })];
+  const t = GT.finalTargets(course(rows));
+  // there's no average to assume on the other 60%, and assuming 0 made even a D impossible
+  assert.equal(t.on, "remaining");
+  assert.equal(t.weight, 100);
+  for (const [l, min] of [["A+", 90], ["A", 85], ["D", 50]]) {
+    const x = t.targets.find((y) => y.letter === l);
+    assert.equal(x.status, "needed", l);
+    near(x.needed, min);
+  }
+  // the final's pass mark still holds
+  const must = GT.finalTargets(course(rows.map((r) => (r.isFinal ? { ...r, mustPass: 60 } : r))));
+  near(must.targets.find((y) => y.letter === "D").needed, 60);
+  // with an assumption typed, or nothing but the final left, it's the final again
+  assert.equal(GT.finalTargets(course(rows, { assume: 80 })).on, "final");
+  assert.equal(GT.finalTargets(course([row({ name: "Final", weight: 100, isFinal: true })])).on, "final");
+});
+
+test("courses with no code and no title aren't repeats of each other", () => {
+  const blank = (id, letter) => ({ ...course([], { final: { letter, percent: null } }), id, code: "", title: " " });
+  const g = GT.gpa([blank("a", "A"), blank("b", "D")]);
+  near(g.gpa, 2.5);
+  assert.deepEqual(g.excluded, {});
+});

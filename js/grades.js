@@ -211,7 +211,10 @@
     const rows = course.rows || [];
     const open = rows.map((row, i) => ({ row, s: r.rows[i] })).filter(({ row, s }) => !row.isBonus && s.open > 0 && s.weight > EPS);
     if (!open.length && r.missing <= EPS) return null;
-    const finals = open.filter(({ row, s }) => row.isFinal && s.remainingW > EPS);
+    let finals = open.filter(({ row, s }) => row.isFinal && s.remainingW > EPS);
+    // nothing graded and nothing assumed: there's no mark to put on the other work, so the
+    // question is what everything left needs
+    if (r.assume === null && (finals.length < open.length || r.missing > EPS)) finals = [];
     const subject = finals.length ? finals : open;
     const others = finals.length ? open.filter((o) => !finals.includes(o)) : [];
     // weight not listed yet is other work when there's a final to solve for
@@ -259,8 +262,13 @@
     const m = String(s || "").trim().match(/^([A-Za-z]{2,5})\s*(\d{3,4})([A-Za-z]?)$/);
     return m ? `${m[1].toUpperCase()} ${m[2]}${(m[3] || "").toUpperCase()}` : String(s || "").trim().toUpperCase().replace(/\s+/g, " ");
   }
-  // attempts of the same course share a key: the code, or the title when there's no code
-  const courseKey = (c) => (String(c.code || "").trim() ? "c:" + normCode(c.code) : "t:" + String(c.title || "").trim().toLowerCase().replace(/\s+/g, " "));
+  // attempts of the same course share a key: the code, or the title when there's no code. With
+  // neither, a course is only itself.
+  const courseKey = (c) => {
+    if (String(c.code || "").trim()) return "c:" + normCode(c.code);
+    const title = String(c.title || "").trim().toLowerCase().replace(/\s+/g, " ");
+    return title ? "t:" + title : "i:" + c.id;
+  };
 
   // ── GPA ───────────────────────────────────────────────────────────────────
   // Quality points = credit hours × grade points; GPA = quality points ÷ credit hours.
