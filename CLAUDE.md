@@ -14,8 +14,9 @@ https://areeb-ece.github.io/GPATools/. `PRODUCT.md` says who it is for and what 
   `otu.grades.v1` after every change.
 - `js/suite-ui.js`: what the three pages share on screen (switch, undo slip, menus, dialogs, how
   a grade is drawn). `js/theme.js`: sets light or dark before the page draws.
-- `js/views.js`: Overview, Course, Program pages and the ruler. `js/app.js`: routing, tabs,
-  actions, dialogs, backups, links to the other tools.
+- `js/views.js`: Overview, Course and Program pages, the ruler and the phone mark bar.
+  `js/dialogs.js`: everything typed in a dialog. `js/app.js`: routing, tabs, saving with undo,
+  backups, links to the other tools.
 
 ## Hard rules
 

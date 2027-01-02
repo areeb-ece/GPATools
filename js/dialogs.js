@@ -9,7 +9,6 @@ const Dialogs = (function () {
   const num = (id, value, extra = {}) => text(id, value, { inputmode: "decimal", ...extra });
   const box = (id, on, onchange, type = "checkbox", extra = {}) => h("input", { type, id, checked: !!on || null, onchange, ...extra });
   const read = (el) => { const t = el.value.trim().replace(/%$/, "").trim(); return t === "" ? null : /^(\d+(\.\d+)?|\.\d+)$/.test(t) ? +t : NaN; };
-  const cancel = (close) => button("Cancel", () => close(), "b");
   const letters = (id, value, extra = {}) => h("select", { class: "f", id, ...extra }, h("option", { value: "", text: "No letter yet" }), GT.SCALE.map((b) => h("option", { value: b.letter, selected: value === b.letter || null, text: `${showLetter(b.letter)}, ${b.points.toFixed(1)} points` })));
   // marks a field as wrong, says why under the form, and goes to it
   function wrong(out, el, message) {
@@ -47,7 +46,7 @@ const Dialogs = (function () {
       body: [h("div", { class: "row" }, field("Course code", code), field("Credits", credits)), field("Title", title), h("div", { class: "row" }, field("Term", sea), yearField),
         h("fieldset", { class: "list2" }, h("legend", { class: "sr", text: "Where the grade comes from" }), check("Work it out from marks", marksR), check("Type the final grade", finalR)), typed,
         check("Leave it out of the cGPA (pass/fail or transfer credit)", counts), err],
-      foot: [h("button", { class: "b go", type: "submit" }, isNew ? "Add this course" : "Save"), button("Cancel", () => d.close(), "b"), isNew ? null : button("Delete course", () => { d.close(true); App.deleteCourse(c); }, "b end", { id: "cDelete" })],
+      foot: [h("button", { class: "b go", type: "submit" }, isNew ? "Add this course" : "Save"), button("Cancel", () => d.close(true), "b"), isNew ? null : button("Delete course", () => { d.close(true); App.deleteCourse(c); }, "b end", { id: "cDelete" })],
       submit: () => {
         const cd = GT.normCode(code.value), ti = title.value.trim(), cr = read(credits), pc = read(percent);
         if (!cd && !ti) return wrong(err, code, "Type a course code or a title.");
@@ -60,12 +59,10 @@ const Dialogs = (function () {
           Object.assign(x, { code: cd, title: ti, term, credits: cr, counts: !counts.checked });
           if (finalR.checked) x.final = final; else { if (letter.value || pc !== null) x.finalDraft = final; x.final = null; }
         };
-        if (isNew) {
-          const n = Store.newCourse({});
-          into(n);
-          setTimeout(() => { App.change(`${courseName(n)} added.`, () => Store.data.courses.push(n), null); App.go("#/course/" + n.id); }, 0);
-        } else setTimeout(() => App.change(`${courseName(c)} saved.`, () => into(c), "#editCourse"), 0);
-        return true;
+        if (!isNew) return () => App.change(`${courseName(c)} saved.`, () => into(c), "#editCourse");
+        const n = Store.newCourse({});
+        into(n);
+        return () => { App.change(`${courseName(n)} added.`, () => Store.data.courses.push(n), null); App.go("#/course/" + n.id); };
       },
     });
   }
@@ -103,7 +100,7 @@ const Dialogs = (function () {
       body: [field("Name", name), h("div", { class: "row" }, field("Weight, %", weight), field("How many", count), field("Best of them that count", best)), rankLine, rankBox,
         h("div", { class: "list2" }, check("This is the final exam", final), h("div", { class: "withfield" }, check("It must be passed on its own, at", must), mustAt), check("Extra credit, on top of the 100%", bonus)),
         isNew ? h("p", {}, button("Add points to the course mark instead", () => { d.close(); bonusPoints(c); }, "q", { id: "rFlat" })) : c.rows.length > 1 ? h("div", { class: "acts" }, i > 0 ? button("Move up", () => move(i - 1), "b", { id: "rUp" }) : null, i < c.rows.length - 1 ? button("Move down", () => move(i + 1), "b", { id: "rDown" }) : null) : null, err],
-      foot: [h("button", { class: "b go", type: "submit" }, isNew ? "Add it" : "Save"), button("Cancel", () => d.close(), "b"), isNew ? null : button("Delete", () => { d.close(true); App.change(`${r.name || "The assessment"} deleted.`, () => { c.rows.splice(c.rows.indexOf(r), 1); }, "#addRow"); }, "b end", { id: "rDelete" })],
+      foot: [h("button", { class: "b go", type: "submit" }, isNew ? "Add it" : "Save"), button("Cancel", () => d.close(true), "b"), isNew ? null : button("Delete", () => { d.close(true); App.change(`${r.name || "The assessment"} deleted.`, () => { c.rows.splice(c.rows.indexOf(r), 1); }, "#addRow"); }, "b end", { id: "rDelete" })],
       submit: () => {
         const w = read(weight), n = read(count), b = read(best), p = read(at);
         const nm = name.value.trim();
@@ -118,11 +115,10 @@ const Dialogs = (function () {
           if (k >= 0) return wrong(err, els[k], "Each weight is a number, such as 20.");
           next.ranks = vs; next.weight = +vs.reduce((x, y) => x + y, 0).toFixed(4);
         }
-        setTimeout(() => {
+        return () => {
           if (isNew) { const x = Store.newRow({ ...next, marks: Array(n).fill("") }); App.change(`${nm} added.`, () => c.rows.push(x), "#n-" + x.id); }
           else App.change(`${nm} saved.`, () => { Object.assign(r, next); while (r.marks.length < n) r.marks.push(""); }, "#n-" + r.id);
-        }, 0);
-        return true;
+        };
       },
     });
   }
@@ -132,12 +128,11 @@ const Dialogs = (function () {
     const d = dialog({
       title: "Bonus on the course mark", key: "bonus-" + c.id,
       body: [field("Percentage points to add", pt), err],
-      foot: [h("button", { class: "b go", type: "submit" }, c.bonus ? "Save" : "Add it"), button("Cancel", () => d.close(), "b"), c.bonus ? button("Delete", () => { d.close(true); App.change("Bonus deleted.", () => { c.bonus = 0; }, "#addRow"); }, "b end") : null],
+      foot: [h("button", { class: "b go", type: "submit" }, c.bonus ? "Save" : "Add it"), button("Cancel", () => d.close(true), "b"), c.bonus ? button("Delete", () => { d.close(true); App.change("Bonus deleted.", () => { c.bonus = 0; }, "#addRow"); }, "b end") : null],
       submit: () => {
         const v = read(pt);
         if (v === null || !(v > 0 && v <= 100)) return wrong(err, pt, "Use a number of points, such as 2.");
-        setTimeout(() => App.change(`Bonus of ${plain(v)} added to the course mark.`, () => { c.bonus = v; }, "#flatBonus"), 0);
-        return true;
+        return () => App.change(`Bonus of ${plain(v)} added to the course mark.`, () => { c.bonus = v; }, "#flatBonus");
       },
     });
   }
@@ -153,7 +148,7 @@ const Dialogs = (function () {
     const d = dialog({
       title: "Edit the outline", key: "outline-" + c.id,
       body: [h("p", {}, "One line each: name, weight, how many. Then, if it applies: best 4, ranked 20/10, final, pass 50 or bonus."), area, sum, err],
-      foot: [h("button", { class: "b go", type: "submit" }, "Save"), button("Cancel", () => d.close(), "b")],
+      foot: [h("button", { class: "b go", type: "submit" }, "Save"), button("Cancel", () => d.close(true), "b")],
       submit: () => {
         const o = GT.parseOutline(area.value);
         if (o.error) return wrong(err, area, o.error);
@@ -165,8 +160,7 @@ const Dialogs = (function () {
           if (!old) return Store.newRow({ ...x, isFinal: x.isFinal || (!x.isBonus && Views.isFinalName(x.name)), marks: Array(x.count).fill("") });
           return { ...old, ...x, marks: [...old.marks, ...Array(Math.max(0, x.count - old.marks.length)).fill("")] };
         });
-        setTimeout(() => App.change("Outline saved.", () => { c.rows = rows; }, "#editOutline"), 0);
-        return true;
+        return () => App.change("Outline saved.", () => { c.rows = rows; }, "#editOutline");
       },
     });
   }
@@ -179,12 +173,11 @@ const Dialogs = (function () {
     const d = dialog({
       title: codes.length === 1 ? `Grade for ${codes[0]}` : "Grades for completed courses",
       body: [h("div", { class: "grades" }, rows.map((r) => h("label", {}, h("span", {}, h("span", { class: "code", text: r.code }), names.get(r.code) && names.get(r.code) !== r.code ? " " + names.get(r.code) : ""), r.sel))), err],
-      foot: [h("button", { class: "b go", type: "submit" }, codes.length === 1 ? "Add the grade" : "Add these grades"), button("Cancel", () => d.close(), "b")],
+      foot: [h("button", { class: "b go", type: "submit" }, codes.length === 1 ? "Add the grade" : "Add these grades"), button("Cancel", () => d.close(true), "b")],
       submit: () => {
         const got = rows.filter((r) => r.sel.value);
         if (!got.length) return wrong(err, rows[0].sel, "Choose a letter first.");
-        setTimeout(() => App.change(`${got.length === 1 ? got[0].code + " added" : got.length + " grades added"}.`, () => Store.data.courses.push(...got.map((r) => Store.newCourse({ code: r.code, title: names.get(r.code) && names.get(r.code) !== r.code ? names.get(r.code) : "", term: "", final: { letter: r.sel.value, percent: null } }))), "h1"), 0);
-        return true;
+        return () => App.change(`${got.length === 1 ? got[0].code + " added" : got.length + " grades added"}.`, () => Store.data.courses.push(...got.map((r) => Store.newCourse({ code: r.code, title: names.get(r.code) && names.get(r.code) !== r.code ? names.get(r.code) : "", term: "", final: { letter: r.sel.value, percent: null } }))), "h1");
       },
     });
   }
@@ -196,7 +189,7 @@ const Dialogs = (function () {
     let parsed = null;
     const foot = h("div", { class: "acts" });
     const d = dialog({ title: "Open a backup", body: [field("A file saved with Save a backup", input), out], foot: [foot] });
-    foot.append(button("Cancel", () => d.close(), "b"));
+    foot.append(button("Cancel", () => d.close(true), "b"));
     async function load(file) {
       parsed = null;
       try {
@@ -205,7 +198,7 @@ const Dialogs = (function () {
         parsed = Store.clean(o);
       } catch (e) {
         out.replaceChildren(h("p", { class: "bad", role: "alert", text: `${file.name} isn’t a GPA Tools backup. Choose a file whose name starts with gpatools-backup.` }));
-        foot.replaceChildren(button("Cancel", () => d.close(), "b"));
+        foot.replaceChildren(button("Cancel", () => d.close(true), "b"));
         return;
       }
       const have = new Set(Store.data.courses.map((c) => c.id));
@@ -217,7 +210,7 @@ const Dialogs = (function () {
         ...(mine ? [line(`Replacing would swap your ${mine} ${mine === 1 ? "course" : "courses"} for the ${parsed.courses.length} in the backup.`)] : []));
       const merge = button("Add what’s missing", () => { d.close(true); App.change(`${add.length} ${add.length === 1 ? "course" : "courses"} added from the backup.`, () => Store.data.courses.push(...add), "h1"); }, "b go");
       const replace = button(mine ? "Replace everything" : "Open it", () => { d.close(true); App.change(mine ? "Everything replaced with the backup." : "Backup opened.", () => Store.replace(parsed), "h1"); }, mine ? "b" : "b go");
-      foot.replaceChildren(...[mine && add.length ? merge : null, replace, button("Cancel", () => d.close(), "b")].filter(Boolean));
+      foot.replaceChildren(...[mine && add.length ? merge : null, replace, button("Cancel", () => d.close(true), "b")].filter(Boolean));
     }
     input.addEventListener("change", () => { if (input.files[0]) load(input.files[0]); });
     d.el.addEventListener("dragover", (e) => e.preventDefault());

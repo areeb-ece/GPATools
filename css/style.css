@@ -22,7 +22,7 @@ body{font-stretch:var(--w-row);display:flex;flex-direction:column;min-height:100
 .tabs :focus-visible{outline-offset:-4px}
 main{background:var(--sheet);padding:22px var(--gutter) 50px;flex:1}
 main:focus{outline:0}
-.in{max-width:1392px;margin:0 auto}
+main>.in{max-width:1392px;margin:0 auto}
 .foot{padding:16px var(--gutter) 28px;font-size:14px;color:var(--ink-2);flex:none}
 .hd{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
 .hd h1{font-size:25px;overflow-wrap:anywhere}
@@ -84,6 +84,7 @@ main:focus{outline:0}
 table{border-collapse:collapse;width:100%}
 th{font-size:14px;font-weight:400;color:var(--ink-2);text-align:start;padding:16px 12px 6px 0;border-bottom:2px solid var(--ink);vertical-align:bottom}
 td{padding:8px 12px 8px 0;border-bottom:1px solid var(--hair);vertical-align:middle}
+thead td{border-bottom:2px solid var(--ink)}
 .r{text-align:end;white-space:nowrap}td.r{font-size:17px}
 td:last-child,th:last-child{padding-right:0}
 .fin{font-weight:650}
@@ -133,7 +134,7 @@ a.link.code{white-space:nowrap}
 .rec .nf b{font-size:21px}
 .rec .fn{padding-left:36px}
 .empty{max-width:640px;padding:20px 0}
-.empty h1{font-size:var(--t-2xl)}
+.empty h1,.empty h2{font-size:var(--t-2xl)}
 .empty p{font-size:var(--t-l);margin:14px 0 20px}
 .empty p.why{font-size:var(--t-m);margin:20px 0 0}
 
@@ -193,7 +194,7 @@ a.link.code{white-space:nowrap}
   .under .q{min-height:44px;margin-block:-11px}.under .as input{min-height:44px}
   .all{flex-basis:100%}.all summary{min-height:44px;margin-left:0;padding:10px 0}.all table{margin-left:0;max-width:none}
   .nums{margin-top:14px;border-bottom:0;padding-bottom:10px}
-  .four{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}.four dd{font-size:21px}
+  .four{gap:12px 20px}.four>div{flex:1 1 calc(50% - 20px)}.four dd{font-size:21px}
   .quick{display:flex;gap:8px;align-items:end;margin-bottom:12px}.quick label{font-size:14px;display:grid;gap:3px}.quick label:first-child{flex:1}.quick input{width:88px}
   .pct{display:inline}
   .book thead,.rec thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -218,7 +219,7 @@ a.link.code{white-space:nowrap}
   .term h2{font-size:20px}
   .years{grid-template-columns:1fr 1fr;grid-auto-flow:row;grid-template-rows:none;gap:24px 20px}
   .years li{font-size:15px;font-stretch:70%;gap:4px;min-height:36px}.years .g{font-size:12.5px;gap:3px}.years h2{font-size:17px}.years .other{grid-row:auto}
-  .years a.link,.years .q{min-height:36px;display:flex;align-items:center}
+  .years a.link,.years .q{min-height:36px;display:flex;align-items:center}.years li:has(.q){flex-wrap:wrap;gap:0 4px}.years .q{min-height:32px;white-space:nowrap}
   .tgt .how{margin:0}
   .mini{justify-content:space-between;gap:14px;padding-block:9px}
 }

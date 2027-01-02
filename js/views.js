@@ -248,8 +248,8 @@ const Views = (function () {
     const nums = h("div", { class: "nums" }, quick, numbers);
 
     // ─ the mark book
-    const tbody = h("tbody");
-    const table = h("table", { class: "book" }, h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Assessment" }), h("th", { scope: "col", class: "r", text: "Weight, %" }), h("th", { scope: "col", text: "Marks" }), h("th", { scope: "col", class: "r", text: "Average, %" }), h("th", { scope: "col", class: "r", text: "Earned, %" }))), tbody);
+    const tbody = h("tbody"), avgHead = h("th", { scope: "col", class: "r" });
+    const table = h("table", { class: "book" }, h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Assessment" }), h("th", { scope: "col", class: "r", text: "Weight, %" }), h("th", { scope: "col", text: "Marks" }), avgHead, h("th", { scope: "col", class: "r", text: "Earned, %" }))), tbody);
     const typedNote = h("p", { class: "note" }, "You typed this course’s final grade, so the marks below don’t change it. ", button("Use the marks", () => App.change("The marks decide the grade again.", () => { course.finalDraft = course.final; course.final = null; }, "#editCourse"), "q", { id: "useMarks" }));
     const acts = h("div", { class: "acts under2" }, button("Add an assessment or bonus", () => Dialogs.row(course, null), "b", { id: "addRow" }), button("Edit the outline", () => Dialogs.outline(course), "q", { id: "editOutline" }));
     const fix = outlineBox(course);
@@ -301,7 +301,7 @@ const Views = (function () {
       const list = Array.from({ length: row.count }, (_, k) => {
         const c = h("input", { class: "cell", id: `m-${row.id}-${k}`, "data-k": String(k), type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: "false", placeholder: " ", onkeydown: cellKeys,
           oninput: () => { c.dataset.typing = ""; },
-          onchange: () => { delete c.dataset.typing; setMark(row, k, MarkBar.combine(c, c.value)); },
+          onchange: () => MarkBar.settle(c, () => { delete c.dataset.typing; setMark(row, k, MarkBar.combine(c, c.value)); }),
           onfocus: () => MarkBar.show(c, { name: itemName(row, k), last: lastOutOf(row), save: (v) => setMark(row, k, v), next: () => nextEmpty(c) }),
           onpaste: (e) => {
             const t = e.clipboardData.getData("text").trim().replace(/\s*\/\s*/g, "/").split(/[\s,;]+/).filter(Boolean);
@@ -391,6 +391,7 @@ const Views = (function () {
       nums.hidden = quick.hidden && !list.length;
 
       refs.forEach((ref, i) => ref.up(r.rows[i], r));
+      avgHead.textContent = r.rows.some((x, i) => x.average !== null && course.rows[i].count > 1) ? "Average, %" : "";
       table.hidden = !course.rows.length && !course.bonus;
       typedNote.hidden = !r.entered || !course.rows.length;
       acts.hidden = !course.rows.length;
@@ -481,7 +482,7 @@ const Views = (function () {
     const courses = Store.data.courses, d = Store.derived();
     const page = h("div", { class: "overview" }, h("h1", { class: "sr page-title", tabindex: "-1", text: "Overview" }), handovers());
     if (!courses.length) {
-      page.append(h("section", { class: "empty" }, h("h1", { "aria-hidden": "true", text: "What do you need on the final?" }),
+      page.append(h("section", { class: "empty" }, h("h2", { text: "What do you need on the final?" }),
         h("p", { text: "Add a course, type your marks as they come back, and see the mark you need for each letter, and your cGPA." }),
         h("div", { class: "acts" }, button("Add a course", () => Dialogs.course(null), "b go", { id: "ovAdd" }), button("Open a backup", () => Dialogs.backup(), "b", { id: "ovOpen" }), button("Try the fictional sample", () => App.loadSample(), "q")),
         Object.keys(OTUSuite.readSchedule().terms).length ? null : h("p", { class: "why" }, "Put your schedule in ", h("a", { href: OTUSuite.PATHS.calendar }, "OTU Calendar"), " and its courses can be added here.")));
@@ -646,6 +647,12 @@ const MarkBar = (function () {
   const outOf = () => (bar ? bar.querySelector("#kbOf").value.trim() : "");
   // what the field means, with the bar's "out of"
   function combine(el, v) { return bar && field === el ? join(v, outOf()) : v; }
+  // A mark is saved as its field is left, unless that's only to fill in "out of": then the two are
+  // saved together, by the bar.
+  function settle(el, save) {
+    if (!bar || field !== el) { save(); return; }
+    setTimeout(() => { if (!bar || field !== el || document.activeElement !== bar.querySelector("#kbOf")) save(); }, 0);
+  }
   function paint() {
     if (!bar) return;
     const t = join(raw, outOf()), m = GT.parseMark(t);
@@ -662,11 +669,11 @@ const MarkBar = (function () {
     const score = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(el.value.trim());
     if (score) raw = score[1];
     const of = h("input", { class: "f", id: "kbOf", type: "text", inputmode: "decimal", autocomplete: "off", value: score ? score[2] : el.value.trim() ? "" : o.last, oninput: paint,
-      onchange: () => { if (raw) opts.save(join(raw, outOf())); } });
+      onblur: () => { if (raw && opts) { delete field.dataset.typing; opts.save(join(raw, outOf())); } } });
     const hold = (e) => e.preventDefault(); // pressing a button here keeps the keyboard up
     bar = h("div", { class: "keybar", role: "group", "aria-label": `${o.name}, mark options` }, h("label", {}, "out of", of), h("output", { for: el.id + " kbOf" }),
       h("button", { type: "button", class: "b", onpointerdown: hold, onclick: () => { const f = field, done = opts; f.value = ""; raw = ""; done.save("ex"); if (done.next) done.next(); else hide(); } }, "Excused"),
-      o.next ? h("button", { type: "button", class: "b go", onpointerdown: hold, onclick: () => { const done = opts; if (document.activeElement === of && raw) done.save(join(raw, outOf())); done.next(); } }, "Next") : null);
+      o.next ? h("button", { type: "button", class: "b go", onpointerdown: hold, onclick: () => { const done = opts; if (document.activeElement === of) of.blur(); done.next(); } }, "Next") : null);
     document.body.append(bar);
     el.addEventListener("input", typed);
     paint(); place();
@@ -675,5 +682,5 @@ const MarkBar = (function () {
   function hide() { if (field) field.removeEventListener("input", typed); if (bar) bar.remove(); bar = field = opts = null; }
   addEventListener("focusout", () => setTimeout(() => { const a = document.activeElement; if (bar && a !== field && !bar.contains(a)) hide(); }, 0));
   if (window.visualViewport) { visualViewport.addEventListener("resize", place); visualViewport.addEventListener("scroll", place); }
-  return { show, hide, combine, join };
+  return { show, hide, combine, settle };
 })();

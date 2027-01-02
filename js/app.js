@@ -90,7 +90,11 @@ const App = (function () {
   for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { down = false; setTimeout(() => { const f = waiting; waiting = null; if (f) f(); }, 0); }, true);
   function later(f) { if (down) waiting = f; else f(); }
   // a mark still being typed when the page goes away is saved too
-  function flush() { const a = document.activeElement; if (a && a.matches && a.matches(".cell") && a.dataset.typing !== undefined) a.dispatchEvent(new Event("change")); }
+  function flush() {
+    const a = document.activeElement;
+    if (a && a.id === "kbOf") a.dispatchEvent(new Event("blur"));
+    if (a && a.matches && a.matches(".cell") && a.dataset.typing !== undefined) a.dispatchEvent(new Event("change"));
+  }
   addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 

@@ -18,36 +18,38 @@ A grade and GPA calculator for Ontario Tech students, right in your browser.
 
 ## About
 
-GPA Tools works out where your marks stand. It shows what each course is worth so far, what you need on the final for each letter grade, and your term GPA and cGPA. Each course is a list of assessments, each with a mark and a weight, and bonus rows can go past 100%. It's part of a small suite with [PrereqFlow](https://areeb-ece.github.io/prereqflow/) and [OTU Calendar](https://areeb-ece.github.io/otucalendar/): your timetable creates the courses, and your grades show up on your prerequisite chart. It's a static site with no build step and no server, and your grades never leave the browser.
+GPA Tools answers the question most students have: what do I need on the final? Type your marks as they come back, and the answer stands on a ruler at the mark it names, with every other letter and the mark it starts at beside it. It also works out your term GPA and cGPA. It's one of a set of three tools with [PrereqFlow](https://areeb-ece.github.io/prereqflow/) and [OTU Calendar](https://areeb-ece.github.io/otucalendar/): your timetable creates the courses, and your grades show up on your prerequisite map. It's a static site with no build step and no server, and your grades never leave the browser.
 
 ## Screenshots
 
-![A course page with its result (current mark, letter so far, range) above the assessments table, where quizzes are typed as scores and the best 4 of 5 count](docs/images/screenshot.webp)
+![A course page: to keep an A− you need 78.54% on the final, marked on a ruler whose spaces are the letters those marks would earn, above a mark book of quizzes, assignments, labs, a midterm and the final](docs/images/screenshot.webp)
 
-![The final exam targets: the mark needed on the final for each letter, with the final required to be passed at 50%](docs/images/targets.webp)
+![The overview: the cGPA, what it becomes if the term ends as it stands, and each term's courses with the mark needed on the final to keep each letter](docs/images/overview.webp)
 
 ## Features
 
-- Courses as rows of assessments
-  - Weight, number of items, and one mark per item, typed as `85`, `85%`, `17/20` or `ex` (excused)
-  - Best *n* of *m* (drop the lowest marks) and weight by rank (the better midterm counts more)
-  - Bonus marks: an assessment marked as extra credit (on top of 100%), or a flat bonus on the course mark
-  - A warning when the weights don't add up to 100%. Under 100%, the rest counts as work still to come and the course stays in progress; over 100%, it shows no mark until the weights are fixed
-- Results: current mark on graded work, a projection (your average, or a percentage you choose, on the rest), and the range from scoring 0 to 100 on what's left
-- Final exam targets: the mark needed on the final for A+ (4.3), A (4.0), A- (3.7) and every other passing letter
-  - A final that must be passed on its own: no target goes below its pass mark (50% by default), and a failed final fails the course
-  - With no final marked, the mark needed on everything still ungraded
-- Term GPA and cGPA on Ontario Tech's scale, weighted by credit hours
-  - A repeated course counts once in the cGPA: the attempt with the higher grade (the other is marked Excluded)
-  - A projected cGPA that includes courses in progress
+- The mark you need on the final for the letter you're at, or for any other: choose it on the ruler or from a list
+  - A final that must be passed on its own: no letter needs less than its pass mark, and a failed final fails the course
+  - With no final marked, the average needed on everything left
+  - What's assumed on your other work left: your mark so far, or a percentage you choose
+- A mark book for each course
+  - Marks typed as `85`, `85%`, `17/20` or `ex` (excused), or several pasted at once. Enter goes to the next empty one
+  - Best *n* of *m*, and best marks that count for more (the better midterm, say)
+  - Extra credit: an assessment on top of the 100%, or points on the course mark
+  - A mark over 120 isn't counted until it's fixed, with the likely fix (`855` → 85.5)
+  - Weights that don't make 100%: under, the rest counts as work still to come; over, no mark shows until they're fixed
+  - The whole outline as lines of text (`Quizzes, 10, 5, best 4`), typed, pasted or edited
+- Your mark so far, a projection, and the range you can still end in
+- Term GPA and cGPA on Ontario Tech's scale, weighted by credits
+  - A repeated course counts once: the better finished attempt
+  - What your cGPA becomes if the term ends as it stands
   - Optional rounding to a whole percent before the letter (89.5 → A+)
-  - Courses can be left out of the GPA (pass/fail, transfer credit)
+  - Courses can be left out of the cGPA (pass/fail, transfer credit)
 - Final grades typed straight in (a letter, with an optional percentage) for past courses
-- Import
-  - Your term's courses from OTU Calendar
-  - A `.json` backup saved from GPA Tools
-- Program page (from PrereqFlow): every course in your program by semester, graded, in progress, completed without a grade, or left; and the average needed on the courses left to reach a target cGPA
-- Delete with Undo; everything is saved in this browser as you type
+- Program page (from PrereqFlow): your program by semester with your letters, and the average needed on the courses left to reach a target cGPA
+- Undo for every change, also with `Ctrl Z`. Everything is saved in this browser as you type
+- Backups: save a `.json`, and see what opening one would change before it does
+- Light and dark, full keyboard use, and a bar for "out of" above a phone's keyboard
 
 ### The OTU Tools suite
 
@@ -56,31 +58,33 @@ The three tools are served from the same address, so they share the browser's `l
 | Entry | Written by | Read by | Holds |
 | --- | --- | --- | --- |
 | `otu.schedule.v1` | OTU Calendar | GPA Tools | each imported term's course codes, titles, CRNs and schedule types |
-| `otu.grades.v1` | GPA Tools | PrereqFlow | one grade per course code (the attempt that counts), final or in progress, and the cGPA |
-| `prereqflow.session.v2`, `prereqflow.plan.v1` | PrereqFlow | GPA Tools | the chart's courses and programs, and the completed and goal courses |
+| `otu.grades.v1` | GPA Tools | PrereqFlow | one grade per course code (the attempt that counts), final or so far, and the cGPA |
+| `prereqflow.session.v2`, `prereqflow.plan.v1` | PrereqFlow | GPA Tools | the map's courses, programs and elective slots, and the completed and goal courses |
 
-GPA Tools keeps its own data under `gpatools.v1`. The shared settings (theme, accent, sky) are under `design.settings`, as on every site at areeb-ece.github.io.
+GPA Tools keeps its own data under `gpatools.v1`. Light or dark is the `theme` field of `design.settings`, shared by every site at areeb-ece.github.io.
 
 ## Technologies
 
 - JavaScript, HTML, CSS (no framework, no build step)
 - No runtime dependencies (`package.json` lists none); app version 1.0.0
-- Fonts: mononoki (Matthias Tellen, SIL Open Font License 1.1, in `assets/fonts/`) and Libre Franklin (from the shared `/design/` files)
+- Font: Roboto Serif (SIL Open Font License 1.1, in `assets/fonts/`)
 - Dev/test: Node's built-in test runner (`node --test`), Playwright 1.56.1 with Chromium (installed with `--no-save`, used by CI)
 - Node 22 (used by CI)
 
 ### How it's put together
 
 ```text
-index.html                 page, Content Security Policy, shared design links
-css/style.css              this page's layout and parts, using the shared tokens only
+index.html                 page and Content Security Policy
+css/suite.css              the set's look: type, colours, buttons, dialogs (same file in all three repos)
+css/style.css              this tool's own: the ruler, the mark book, the pages
 js/grades.js               the grade engine: marks, letters, targets, GPA and repeats (pure, no DOM)
 js/suite.js                the data shared with OTU Calendar and PrereqFlow (same file in all three repos)
+js/suite-ui.js             undo, menus, dialogs, how a grade is drawn (same file in all three repos)
+js/theme.js                light or dark, before the page draws (same file in all three repos)
 js/store.js                saved data (gpatools.v1) and the grades published for the other tools
-js/views.js                sidebar, Overview, Course and Program pages
-js/app.js                  routing, header actions, import dialog, toast with Undo
-js/theme.js                offline fallback: links assets/design/ and restores light/dark
-assets/design/             offline copy of the shared tokens.css and ui.css (never edited)
+js/views.js                Overview, Course and Program pages, and the ruler
+js/dialogs.js              adding and editing courses, assessments and outlines; opening a backup
+js/app.js                  routing, tabs, saving and undo
 tests/*.test.js            unit tests (node --test)
 tests/browser-check.js     end-to-end check in Chromium (Playwright)
 tests/serve.js             serves the site at /GPATools/ as GitHub Pages does
@@ -102,7 +106,7 @@ cd GPATools
 npm run serve      # http://127.0.0.1:8080/GPATools/
 ```
 
-There is no build step. You can also open `index.html` from disk. Then the shared design files can't load, so the page uses its own copy in `assets/design/` and your system fonts.
+There is no build step. You can also open `index.html` from disk. The links to the other tools only work on the published site.
 
 To publish your own copy, turn on GitHub Pages for the repository (Settings → Pages → deploy from the `main` branch, root folder).
 
@@ -115,21 +119,15 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-To check against the real shared design, point `DESIGN_DIR` at the portfolio's design folder:
-
-```bash
-DESIGN_DIR=../areeb-ece.github.io/public/design npm run test:browser
-```
-
 ## Usage
 
-1. Add a course, or import one. Courses can come from OTU Calendar (import your schedule there first) or from a backup.
-2. Add its assessments from the course outline: a name, a weight and the number of items. Then type marks as they come back.
-3. Open an assessment's options (⋯) to mark it as the final exam, require a pass mark on it, drop the lowest marks, weight by rank, or make it extra credit.
-4. Read **Needed on the final** to see the mark you need on the final for each letter.
-5. When a course is over, switch it to **Final grade** and pick the letter from your transcript.
+1. Add a course. If your schedule is in OTU Calendar, its courses can be added in one press.
+2. Type its assessments from the course outline, one line each: `Labs, 20, 8` is eight labs worth 20% together. A line called Final or Final exam is taken as the final.
+3. Type marks as they come back, and read what you need on the final. Press another letter on the ruler to see what it needs.
+4. Press an assessment's name to change its weight, drop the lowest marks, set a pass mark or make it extra credit.
+5. When a course is over, use **Edit course** to type the final grade from your transcript.
 
-Your grades are kept in this browser only. Use **Save .json** to keep a backup or to move them to another browser.
+Your grades are kept in this browser only. Use **Save a backup** on the Overview to keep a copy or to move them to another browser.
 
 ## Project Status
 
@@ -141,4 +139,4 @@ areeb: [areeb-ece.github.io](https://areeb-ece.github.io/) · [GitHub](https://g
 
 ## License
 
-MIT. See [LICENSE](LICENSE). mononoki is under the SIL Open Font License 1.1 ([assets/fonts/OFL-mononoki.txt](assets/fonts/OFL-mononoki.txt)).
+MIT. See [LICENSE](LICENSE). Roboto Serif is under the SIL Open Font License 1.1 ([assets/fonts/OFL-RobotoSerif.txt](assets/fonts/OFL-RobotoSerif.txt)).
