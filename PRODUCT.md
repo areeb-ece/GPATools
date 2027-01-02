@@ -42,7 +42,7 @@ counted once. Success: the student enters their marks once and trusts the number
 
 - Courses by term, per-course assessments, final-grade mode, final-exam targets, program
   view with a target cGPA, import (OTU Calendar, .json) and Save .json.
-- Strict CSP, no dependencies, no inline styles. Uses the shared design system.
+- Strict CSP, no dependencies, no inline styles. Its look is its own copy of the set's files.
 - Shared storage keys: reads `otu.schedule.v1`, `prereqflow.session.v2`,
   `prereqflow.plan.v1`; writes `otu.grades.v1` and its own `gpatools.v1`.
 - Not an official Ontario Tech application. The letter scale and the repeat rule follow
@@ -50,9 +50,9 @@ counted once. Success: the student enters their marks once and trusts the number
 
 ## Brand Commitments
 
-- Name: GPA Tools; wordmark GPA/TOOLS; "made by areeb", lowercase.
-- Shares the look of areeb-ece.github.io: Libre Franklin for text, mononoki for codes,
-  marks, letters and figures.
+- Name: GPA Tools, set in Roboto Serif at 125% width. The three names side by side are the set's
+  wordmark. "Made by areeb.", lowercase name.
+- Looks like a mark book with a ruler. One typeface for text, codes, marks and figures.
 - Voice: plain and short; says what happens to the student's data.
 
 ## Evidence on Hand
@@ -65,10 +65,10 @@ counted once. Success: the student enters their marks once and trusts the number
 1. Privacy is shown, not claimed: grades never leave the tab.
 2. No silent loss: every change is saved, every delete can be undone.
 3. Show the working: every number comes with the rule behind it.
-4. One family: looks and data match the portfolio and the other two tools.
+4. One set: looks, words and data match PrereqFlow and OTU Calendar.
 
 ## Accessibility & Inclusion
 
-WCAG 2.2 AA in every shared theme: contrast, visible focus, full keyboard use (including
-Enter to move between marks and dialogs), reduced motion and the shared "Animations"
-switch respected, usable on a phone. Status is never colour alone.
+WCAG 2.2 AA in light and dark: contrast, visible focus, full keyboard use (including Enter to
+move between marks, arrows on the ruler, and dialogs), reduced motion respected, usable on a
+phone. Status is never colour alone.

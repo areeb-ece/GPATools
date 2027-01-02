@@ -12,8 +12,10 @@ https://areeb-ece.github.io/GPATools/. `PRODUCT.md` says who it is for and what 
   copied byte-identical into `otucalendar` and `prereqflow`: never edit it here alone.
 - `js/store.js`: saved data (`gpatools.v1`), cleaning of bad storage, publishing
   `otu.grades.v1` after every change.
-- `js/views.js`: sidebar, Overview, Course, Program pages. `js/app.js`: routing, header
-  actions, toasts, the import dialog, links to the other tools.
+- `js/suite-ui.js`: what the three pages share on screen (switch, undo slip, menus, dialogs, how
+  a grade is drawn). `js/theme.js`: sets light or dark before the page draws.
+- `js/views.js`: Overview, Course, Program pages and the ruler. `js/app.js`: routing, tabs,
+  actions, dialogs, backups, links to the other tools.
 
 ## Hard rules
 
@@ -21,22 +23,55 @@ https://areeb-ece.github.io/GPATools/. `PRODUCT.md` says who it is for and what 
   (globals), no modules. `package.json` is CommonJS because `grades.js` and `suite.js` use
   `module.exports`.
 - **The UI does no grade maths.** If a number is needed, add it to `grades.js` with a test.
-- **The look comes from the shared design files** (`areeb-ece.github.io/public/design/`,
-  served at `/design/`). `css/style.css` uses their tokens only: no raw colours, sizes or
-  durations. `assets/design/` is an offline copy; refresh it when the master changes,
-  never edit it.
 - **CSP stays strict** (`index.html`, same as OTU Calendar): no inline scripts or styles, no
   `style` attributes (set dynamic styles with `el.style.setProperty`), no network. Build
   DOM with `h()` / `createElement` and `textContent`, never `innerHTML` with user text.
 - **Never lose work.** Everything persists to `gpatools.v1` on every change; deleting a
-  course or an assessment shows a toast with Undo; unreadable storage is kept under
-  `gpatools.v1.unreadable` and never crashes the page.
-- **Status is never colour alone.** A grade still in progress is a dashed tag with "so far"
-  for screen readers; failed, secured and out of reach are words.
-- WCAG 2.2 AA: full keyboard use, visible focus, works at 360px wide, respects reduced
-  motion and the shared Animations switch.
-- **Tests before commits:** `npm test`, then `npm run test:browser` offline and with
-  `DESIGN_DIR` pointing at the portfolio's `public/design`.
+  course or an assessment can be undone; storage that can't be read stays where it is, gets its
+  own page and a copy under `gpatools.v1.unreadable`, and never looks like a first visit.
+- **Status is never colour alone.** A grade so far is a dashed letter, spoken with "so far";
+  failed and out of reach are words.
+- WCAG 2.2 AA: full keyboard use, visible focus, works at 320px wide, respects reduced motion.
+- **Tests before commits:** `npm test`, then `npm run test:browser`.
+
+## Design rules (the set)
+
+PrereqFlow, OTU Calendar and GPA Tools are one set: three printed sheets from one press.
+The full rules are in `areeb-ece/design-overhaul`, `design-briefs/proposals/otu-suite/`.
+
+- **Ink is settled, pencil is not.** A final grade, a completed course and an earned mark are
+  solid ink. A grade so far, a projection and an assumption are dashed, italic and grey.
+- **Own copy, nothing loaded from elsewhere.** `css/suite.css`, `js/suite-ui.js`, `js/theme.js`,
+  `js/suite.js` and the two fonts in `assets/fonts/` are byte-identical in the three repos:
+  change one, copy it to the other two. The site never loads `/design/`.
+- **Tokens only.** Colours, sizes, spacing and durations come from the tokens in
+  `css/suite.css` (repeated as fallbacks at the top of `css/style.css`). GPA Tools has no colours of its
+  own.
+- **One typeface, Roboto Serif, at the tool's own width.** No code face. Nothing is set in
+  capitals or small capitals. Arrows, ticks and chevrons are inline SVG.
+- **Square sheets.** 2 px radius, no shadows; layers are separated by an ink rule.
+- **Light and dark:** `localStorage` `design.settings` is shared by every site. Write only its
+  `theme` field, as `"light"` or `"dark"`, and only when the switch is pressed. With no saved
+  choice, follow the system.
+- **Say a fact once per screen,** where it's used. Don't explain an obvious control. What a
+  shape shows instead of a word is still spoken.
+- **No disabled buttons, no hover-only facts, one main button per screen.** A button that can't
+  act yet says what's missing and goes there.
+- **Every change to saved work has Undo,** with no timer, and `Ctrl Z` outside a text field.
+- **The same words in all three:** `MATH 1020U`, `Winter 2027`, `Year 1 Sem 2`, `A−` with a real
+  minus (stored data keeps `A-`). A final F is the correcting-pen red; an F so far never is.
+  Words not to use: available, locked, left, secured, excluded, in progress, tier.
+- Motion: `--fast` for hover, `--move` for anything that changes place, none with reduced motion.
+
+### GPA Tools' own
+
+- **A mark book with a ruler on top.** The answer stands on the ruler, at the mark it names. The
+  ruler's uneven spaces are the letters those marks would earn.
+- **Four kinds of number, four forms:** earned is upright and heavy; so far is upright and
+  regular; projected or assumed is italic pencil with a dashed underline; needed is the widest
+  and largest on the page.
+- Marks, averages and needed marks always have two places, points one, GPAs two. A needed mark is
+  rounded up to the next hundredth, and a mark never shows as a letter it hasn't reached.
 
 ## Display rules
 
