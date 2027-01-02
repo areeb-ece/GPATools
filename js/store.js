@@ -1,13 +1,16 @@
-/* GPA/TOOLS saved data: one localStorage entry, `gpatools.v1`, written on every change.
- * Reading never throws: bad or old storage is cleaned up field by field (and a copy of
- * text that can't be read is kept under `gpatools.v1.unreadable` so nothing is lost
- * silently). After every save the summary other tools read is published with
+/* GPA Tools saved data: one localStorage entry, `gpatools.v1`, written on every change.
+ * Reading never throws: bad or old storage is cleaned up field by field. Text that can't be
+ * read at all stays where it is: `unreadable` holds it, nothing is written over it, and the
+ * page asks what to do (startFresh() keeps the old text under `gpatools.v1.unreadable`).
+ * After every save the summary other tools read is published with
  * OTUSuite.writeGrades. No grade maths here: that is GT's.
  *
- *   { version: 1, settings: { round, target, program, dismissed: [] }, courses: [course] }
+ *   { version: 1, settings: { round, target, program, dismissed: [], last }, courses: [course] }
  *
  * A course is grades.js's, plus finalDraft (the typed-in final grade kept while the
- * course is in "From marks" mode) and assume (percent assumed on ungraded work).
+ * course is in "From marks" mode) and assume (percent assumed on ungraded work), and
+ * aim: the letter its answer is about, when the student chose one. settings.last is the id of the
+ * last course opened.
  */
 const Store = (function () {
   "use strict";
@@ -15,8 +18,9 @@ const Store = (function () {
   const subs = new Set();
   let data = blank();
   let rev = 0, cache = null;
+  let unreadable = null; // saved text that isn't ours to read: see startFresh()
 
-  function blank() { return { version: 1, settings: { round: false, target: null, program: "", dismissed: [] }, courses: [] }; }
+  function blank() { return { version: 1, settings: { round: false, target: null, program: "", dismissed: [], last: "" }, courses: [] }; }
   const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const num = (v, d = 0) => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : d);
@@ -58,6 +62,7 @@ const Store = (function () {
       finalDraft: cleanFinal(c.finalDraft),
       bonus: num(c.bonus),
       assume: numOrNull(c.assume),
+      aim: GT.band(c.aim) ? GT.band(c.aim).letter : null,
       rows: Array.isArray(c.rows) ? c.rows.slice(0, 60).map(cleanRow) : [],
     };
   }
@@ -69,6 +74,7 @@ const Store = (function () {
     out.settings.target = numOrNull(s.target);
     out.settings.program = text(s.program);
     out.settings.dismissed = Array.isArray(s.dismissed) ? s.dismissed.map(text).slice(0, 100) : [];
+    out.settings.last = text(s.last);
     const seen = new Set();
     for (const c of Array.isArray(o.courses) ? o.courses : []) {
       const k = cleanCourse(c);
@@ -82,14 +88,31 @@ const Store = (function () {
   // ── storage ───────────────────────────────────────────────────────────────
   function read() {
     let raw = null;
+    unreadable = null;
     try { raw = localStorage.getItem(KEY); } catch (e) { return blank(); }
     if (!raw) return blank();
-    try { return clean(JSON.parse(raw)); } catch (e) {
-      try { localStorage.setItem(KEY + ".unreadable", raw); } catch (e2) { /* nowhere to put it */ }
-      return blank();
-    }
+    try {
+      const o = JSON.parse(raw);
+      if (isObj(o)) return clean(o);
+    } catch (e) { /* not JSON */ }
+    unreadable = raw;
+    return blank();
+  }
+  // Moves the unreadable text aside, without writing over an earlier one, and starts empty.
+  // false when there's no room to keep it: then nothing changes.
+  function startFresh() {
+    if (unreadable === null) return true;
+    try {
+      let key = KEY + ".unreadable";
+      for (let i = 2; localStorage.getItem(key) !== null && localStorage.getItem(key) !== unreadable; i++) key = `${KEY}.unreadable.${i}`;
+      localStorage.setItem(key, unreadable);
+      localStorage.removeItem(KEY);
+    } catch (e) { return false; }
+    load();
+    return true;
   }
   function write() {
+    if (unreadable !== null) return false; // never over text we couldn't read
     try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch (e) { return false; }
   }
 
@@ -108,6 +131,7 @@ const Store = (function () {
   // What the other tools read: each course's grade by course code. A finished attempt speaks
   // for its course before one in progress.
   function publish() {
+    if (unreadable !== null) return; // the others keep the last grades they were given
     const d = derived();
     const out = {};
     for (const c of data.courses) {
@@ -135,7 +159,6 @@ const Store = (function () {
   function newCourse(o = {}) { return cleanCourse({ id: uid(), credits: 3, counts: true, rows: [], ...o }); }
   const same = (a, b) => GT.normCode(a) === GT.normCode(b);
   function byCode(code) { return data.courses.filter((c) => c.code && same(c.code, code)); }
-  // the course page's own state of a course: marks, or a final grade typed in
   const hasCourseTerm = (term, code) => data.courses.some((c) => c.term === term && c.code && same(c.code, code));
 
   // A fictional sample: two terms, a typed-in letter, a repeat, a course in progress.
@@ -161,5 +184,5 @@ const Store = (function () {
     ];
   }
 
-  return { KEY, get data() { return data; }, load, commit, replace, subscribe: (f) => subs.add(f), clean, uid, derived, newRow, newCourse, byCode, hasCourseTerm, same, sample };
+  return { KEY, get data() { return data; }, get unreadable() { return unreadable; }, startFresh, load, commit, replace, subscribe: (f) => subs.add(f), clean, uid, derived, newRow, newCourse, byCode, hasCourseTerm, same, sample };
 })();

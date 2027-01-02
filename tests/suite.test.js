@@ -66,4 +66,10 @@ test("PrereqFlow's saved chart and plan are read, not written", () => {
   assert.equal(p.courses[0].semester, 3);
   assert.deepEqual(p.completed, ["MATH 1010U"]);
   assert.deepEqual(p.goals, ["ELEE 2200U"]);
+  assert.deepEqual(p.slots, {});
+  // elective slots, and the courses chosen for them
+  st.setItem(S.KEYS.pfSession, JSON.stringify({ data: { programs: ["P"], filter: "P", electives: { slots: { P: [7, "8", "x"], Q: 5 } }, courses: [{ code: "ENGR 4000U", semester: 7, programs: ["P"], electiveIn: ["P"] }] } }));
+  const e = S.readPrereqFlow();
+  assert.deepEqual(e.slots, { P: [7, 8] });
+  assert.deepEqual(e.courses[0].electiveIn, ["P"]);
 });

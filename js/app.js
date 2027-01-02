@@ -1,264 +1,165 @@
-/* GPA/TOOLS app shell: routing, the header's actions, toasts, the import dialog, and the
- * links to PrereqFlow and OTU Calendar. Pages are in views.js, saved data in store.js,
- * grade maths in grades.js.
+/* GPA Tools app shell: routing, tabs, every change to saved work (with its undo), backups, and
+ * the links to PrereqFlow and OTU Calendar. Pages are in views.js, dialogs in dialogs.js, saved
+ * data in store.js, grade maths in grades.js.
  */
 const App = (function () {
   "use strict";
-  const { h } = Views;
-  const $ = (s, r = document) => r.querySelector(s);
-  let current = null; // the course page on screen: { update }
-  let warnedSave = false;
-  let ignoreHash = null; // a hash we set ourselves after drawing the page directly
-  function setHash(hash) { if (location.hash !== hash) { ignoreHash = hash; location.hash = hash; } }
+  const { h } = SuiteUI;
+  const $ = (q, r = document) => r.querySelector(q);
+  let current = null; // the course page on screen: { update, onScroll }
+  let failing = false; // the browser isn't saving
 
   // ── routing ───────────────────────────────────────────────────────────────
+  // With no address of its own the page opens on the course used last, unless its term is over
+  // or it's finished.
   function route() {
-    const parts = location.hash.replace(/^#\/?/, "").split("/");
-    const name = parts[0] || "overview";
-    if (name === "course" && parts[1] && Store.data.courses.some((c) => c.id === parts[1])) return { name, id: parts[1] };
-    if (name === "program") return { name };
+    const parts = location.hash.replace(/^#\/?/, "").split("/"), cs = Store.data.courses;
+    if (parts[0] === "course" && cs.some((c) => c.id === parts[1])) return { name: "course", id: parts[1] };
+    if (parts[0] === "program" || parts[0] === "overview") return { name: parts[0] };
+    if (!parts[0]) {
+      const c = cs.find((x) => x.id === Store.data.settings.last);
+      if (c && Views.tabCourses().includes(c) && !Store.derived().res[c.id].complete && (!c.term || c.term >= OTUSuite.termOf())) return { name: "course", id: c.id };
+    }
     return { name: "overview" };
   }
-  // Redraws the page and the sidebar. opts.focus: a selector to focus afterwards;
-  // opts.title: move focus to the page title (after navigating).
+
+  // Redraws the page and the tabs. Focus goes to opts.focus (a selector), to the page's title
+  // (opts.title, after navigating), or back to what had it.
   function render(opts = {}) {
+    const page = $("#page"), had = document.activeElement && document.activeElement.id;
+    MarkBar.hide();
+    if (Store.unreadable !== null) {
+      current = null;
+      $("#tabs").replaceChildren();
+      page.replaceChildren(Views.unreadable());
+      document.title = "GPA Tools";
+      return;
+    }
     const r = route();
-    const page = $("#page");
-    let view;
     current = null;
-    if (r.name === "course") { const v = Views.course(Store.data.courses.find((c) => c.id === r.id)); current = v; view = v.el; }
-    else if (r.name === "program") view = Views.program();
-    else view = Views.overview();
-    page.replaceChildren(view);
-    Views.renderSide($("#nav"), r);
-    if (r.name !== "course") document.title = (r.name === "program" ? "Program" : "Overview") + " · GPA Tools";
-    const f = opts.focus ? $(opts.focus) : opts.title ? $(".page-title", page) : null;
-    if (f) f.focus({ preventScroll: false });
-    if (opts.title) page.scrollTop = 0;
+    let el;
+    if (r.name === "course") {
+      current = Views.course(Store.data.courses.find((c) => c.id === r.id));
+      el = current.el;
+      document.title = current.title + " · GPA Tools";
+      if (Store.data.settings.last !== r.id) quiet(() => { Store.data.settings.last = r.id; });
+    } else {
+      el = r.name === "program" ? Views.program() : Views.overview();
+      document.title = (r.name === "program" ? "Program" : "Overview") + " · GPA Tools";
+    }
+    page.replaceChildren(...(failing ? [warning()] : []), el);
+    Views.renderTabs($("#tabs"), r);
+    const f = opts.focus ? $(opts.focus) : opts.title ? $(".page-title", page) : had ? document.getElementById(had) : null;
+    if (f) f.focus({ preventScroll: !!opts.title || !opts.focus });
+    if (opts.title) scrollTo(0, 0);
+    if (current) current.onScroll();
   }
-  function afterEdit() {
-    const ok = Store.commit();
-    Views.renderSide($("#nav"), route());
-    if (current) current.update();
-    if (!ok && !warnedSave) { warnedSave = true; toast("Couldn't save: this browser's storage is full or blocked. Use Save .json to keep a copy."); }
-  }
+  const redraw = (focus) => render({ focus });
   function go(hash) {
     if (location.hash === hash) render({ title: true });
     else location.hash = hash;
   }
-  function closeSide() { $("#side").classList.remove("open"); $("#sideToggle").setAttribute("aria-expanded", "false"); }
 
-  // ── toast ─────────────────────────────────────────────────────────────────
-  let toastTimer = 0, toastClear = 0;
-  function toast(msg, action, ms = 7000) {
-    const t = $("#toast");
-    clearTimeout(toastTimer); clearTimeout(toastClear);
-    t.replaceChildren(h("span", { text: msg }));
-    if (action) t.append(h("button", { type: "button", onclick: () => { hideToast(); action.run(); } }, action.label));
-    t.setAttribute("data-open", "");
-    toastTimer = setTimeout(hideToast, ms);
+  // ── changing saved work ───────────────────────────────────────────────────
+  // Every change goes through here: saved at once, shown, and undoable. With a focus selector
+  // (or null) the whole page is redrawn; without one, only the numbers on it are.
+  function change(text, edit, focus) {
+    const was = JSON.stringify(Store.data);
+    edit();
+    save();
+    SuiteUI.undo(text, () => { Store.replace(JSON.parse(was)); render({ focus: typeof focus === "string" ? focus : undefined }); });
+    if (focus === undefined) later(refresh); else render({ focus });
   }
-  function hideToast() {
-    const t = $("#toast");
-    t.removeAttribute("data-open");
-    clearTimeout(toastClear);
-    toastClear = setTimeout(() => { if (!t.hasAttribute("data-open")) t.replaceChildren(); }, 400);
+  // a choice about the view, not about the work: saved, with nothing to undo
+  function quiet(edit) { edit(); save(); }
+  function save() {
+    const ok = Store.commit();
+    if (!ok !== failing) { failing = !ok; const old = $(".hand.warn"); if (old) old.remove(); if (failing) $("#page").prepend(warning()); }
   }
+  const warning = () => h("div", { class: "hand warn", role: "alert" }, h("p", { class: "bad", text: "This browser isn’t saving your marks: its storage is full or blocked." }), h("div", { class: "acts" }, Views.button("Save a backup", saveBackup, "b")));
+  function refresh() {
+    if (!current) { render(); return; }
+    current.update();
+    Views.renderTabs($("#tabs"), route());
+    current.onScroll();
+  }
+  // Saving a mark happens as its field is left, which is often a press on something else. What's
+  // on screen waits for that press to finish, so it can't move from under the pointer.
+  let down = false, waiting = null;
+  addEventListener("pointerdown", () => { down = true; }, true);
+  for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { down = false; setTimeout(() => { const f = waiting; waiting = null; if (f) f(); }, 0); }, true);
+  function later(f) { if (down) waiting = f; else f(); }
+  // a mark still being typed when the page goes away is saved too
+  function flush() { const a = document.activeElement; if (a && a.matches && a.matches(".cell") && a.dataset.typing !== undefined) a.dispatchEvent(new Event("change")); }
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 
   // ── actions ───────────────────────────────────────────────────────────────
-  function addCourse() {
-    const c = Store.newCourse({ term: OTUSuite.termOf() });
-    Store.data.courses.push(c);
-    Store.commit();
-    closeSide();
-    setHash("#/course/" + c.id);
-    render({ focus: "#cCode" });
-  }
   function deleteCourse(c) {
-    const i = Store.data.courses.indexOf(c);
-    if (i < 0) return;
-    Store.data.courses.splice(i, 1);
-    Store.commit();
-    setHash("#/overview");
-    render({ title: true });
-    toast(`Deleted ${Views.courseName(c) === "Untitled course" ? "the course" : Views.courseName(c)}`, { label: "Undo", run: () => {
-      Store.data.courses.splice(Math.min(i, Store.data.courses.length), 0, c);
-      Store.commit();
-      render();
-    } });
+    change(`${Views.courseName(c)} deleted.`, () => { Store.data.courses.splice(Store.data.courses.indexOf(c), 1); }, null);
+    go("#/overview");
   }
-  function addFromCalendar(term, list, quiet) {
-    for (const k of list) Store.data.courses.push(Store.newCourse({ code: k.code, title: k.title, term, credits: 3, rows: [] }));
-    Store.commit();
-    render();
-    if (!quiet) toast(`Added the ${OTUSuite.termLabel(term)} courses from OTU Calendar`);
+  function addFromCalendar(term, list) {
+    change(`${list.length} ${list.length === 1 ? "course" : "courses"} added from OTU Calendar.`, () => Store.data.courses.push(...list.map((k) => Store.newCourse({ code: k.code, title: k.title, term, credits: 3 }))), ".page-title");
   }
-  function addFromPrereqFlow(codes, pf) {
-    let first = null;
-    for (const code of codes) {
-      const pc = pf.courses.find((x) => x.code === code);
-      const c = Store.newCourse({ code, title: pc ? pc.name : "", term: "", final: { letter: "", percent: null } });
-      Store.data.courses.push(c);
-      first = first || c;
-    }
-    Store.commit();
-    if (first) go("#/course/" + first.id);
+  const dismiss = (key) => change("Hidden until something changes there.", () => { const d = Store.data.settings.dismissed; d.push(key); if (d.length > 100) d.shift(); }, ".page-title");
+  const loadSample = () => change("The fictional sample is here.", () => Store.data.courses.push(...Store.sample()), ".page-title");
+  const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  function saveBackup() {
+    SuiteUI.download(`gpatools-backup-${stamp()}.json`, JSON.stringify(Store.data, null, 2) + "\n", "application/json");
+    SuiteUI.say("Backup saved to your downloads.");
   }
-  function gradeFromProgram(pc) {
-    let c = Store.byCode(pc.code)[0];
-    if (!c) {
-      c = Store.newCourse({ code: pc.code, title: pc.name, term: "", final: { letter: "", percent: null } });
-      Store.data.courses.push(c);
-      Store.commit();
-    }
-    go("#/course/" + c.id);
-  }
-  function dismiss(key) {
-    Store.data.settings.dismissed.push(key);
-    Store.commit();
-    render();
-  }
-  function loadSample() {
-    Store.data.courses.push(...Store.sample());
-    Store.commit();
-    render({ title: true });
-  }
-  function saveJson() {
-    const blob = new Blob([JSON.stringify(Store.data, null, 2) + "\n"], { type: "application/json" });
-    const a = h("a", { href: URL.createObjectURL(blob), download: "gpatools-backup.json" });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("Saved gpatools-backup.json. Keep it somewhere safe; Import brings it back.", null, 5000);
+  function saveUnreadable() { SuiteUI.download("gpatools-saved-marks.txt", Store.unreadable, "text/plain"); }
+  function retryLoad() { Store.load(); render({ title: true }); if (Store.unreadable !== null) SuiteUI.say("Still can’t read them."); }
+  function startFresh() {
+    if (Store.startFresh()) render({ title: true });
+    else SuiteUI.say("There’s no room to keep the old file here. Save it first, then try again.");
   }
 
-  // ── import dialog ─────────────────────────────────────────────────────────
-  function fileWell(id, accept, onFile, label) {
-    const input = h("input", { class: "sr", type: "file", id, accept, onchange: () => { if (input.files[0]) onFile(input.files[0]); input.value = ""; } });
-    const well = h("label", { class: "sd-drop", for: id,
-      ondragover: (e) => { e.preventDefault(); well.setAttribute("data-over", ""); },
-      ondragleave: () => well.removeAttribute("data-over"),
-      ondrop: (e) => { e.preventDefault(); well.removeAttribute("data-over"); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); } },
-      input, h("span", {}, h("b", { text: label }), " or drop it here"));
-    return well;
-  }
-
-  function calendarPanel(close) {
-    const sched = OTUSuite.readSchedule();
-    const terms = Object.keys(sched.terms).sort().reverse();
-    if (!terms.length) return h("div", { class: "ipanel" }, h("p", { text: "No schedule is saved yet. Import your schedule in OTU Calendar and its courses show up here." }),
-      h("div", { class: "acts" }, h("a", { class: "sd-btn", href: OTUSuite.PATHS.calendar }, "Open OTU Calendar")));
-    const boxes = [];
-    const groups = terms.map((t) => h("fieldset", { class: "sd-fieldset" }, h("legend", { text: OTUSuite.termLabel(t) }),
-      ...sched.terms[t].courses.map((c) => {
-        const have = Store.hasCourseTerm(t, c.code);
-        const inp = h("input", { type: "checkbox", checked: have ? null : true, disabled: have ? true : null });
-        boxes.push({ t, c, inp, have });
-        return h("label", { class: "sd-check" }, inp, h("span", {}, h("span", { class: "code", text: c.code }), c.title ? " " + c.title : "", have ? h("span", { class: "sd-tag sd-plain", text: "Added" }) : null));
-      })));
-    const add = h("button", { type: "button", class: "sd-btn sd-primary", onclick: () => {
-      for (const t of terms) {
-        const picked = boxes.filter((b) => b.t === t && !b.have && b.inp.checked).map((b) => b.c);
-        if (picked.length) addFromCalendar(t, picked, true);
-      }
-      close();
-      toast("Added the courses from OTU Calendar");
-    } }, "Add courses");
-    if (boxes.every((b) => b.have)) add.disabled = true;
-    return h("div", { class: "ipanel" }, ...groups, h("div", { class: "acts" }, add));
-  }
-
-  function backupPanel(close) {
-    const out = h("div", { class: "ipreview", "aria-live": "polite" });
-    async function read(file) {
-      let parsed;
-      try {
-        const o = JSON.parse(await file.text());
-        if (!o || typeof o !== "object" || !Array.isArray(o.courses)) throw new Error("bad");
-        parsed = Store.clean(o);
-      } catch (e) {
-        out.replaceChildren(h("p", { class: "sd-error", role: "alert", text: "That isn't a GPA Tools backup. Choose a file saved with Save .json." }));
-        return;
-      }
-      const replace = () => {
-        const was = JSON.parse(JSON.stringify(Store.data));
-        Store.replace(parsed);
-        close(); setHash("#/overview"); render({ title: true });
-        toast("Replaced everything with the backup", { label: "Undo", run: () => { Store.replace(was); render(); } });
+  // Dragging an assessment by its name moves its row. A press that doesn't move opens it.
+  function dragRows(handle, tr, course, row) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType === "touch" || course.rows.length < 2) return;
+      const y0 = e.clientY, body = tr.parentElement;
+      let to = null;
+      const rows = () => [...body.querySelectorAll("tr[data-row]")];
+      const clear = () => rows().forEach((x) => x.classList.remove("before", "after", "held"));
+      const move = (ev) => {
+        if (to === null && Math.abs(ev.clientY - y0) < 8) return;
+        const all = rows();
+        to = all.filter((x) => { const b = x.getBoundingClientRect(); return ev.clientY > b.top + b.height / 2; }).length;
+        clear();
+        tr.classList.add("held");
+        if (to < all.length) all[to].classList.add("before"); else all[all.length - 1].classList.add("after");
       };
-      const merge = () => {
-        const have = new Set(Store.data.courses.map((c) => c.id));
-        Store.data.courses.push(...parsed.courses.filter((c) => !have.has(c.id)));
-        Store.commit();
-        close(); render({ title: true });
-        toast("Merged the courses from the backup");
+      const up = () => {
+        removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", stop);
+        clear();
+        if (to === null) return;
+        addEventListener("click", (c) => { c.preventDefault(); c.stopPropagation(); }, { capture: true, once: true });
+        const from = course.rows.indexOf(row), at = to > from ? to - 1 : to;
+        setTimeout(() => { if (at !== from) change(`${row.name || "The assessment"} moved.`, () => { course.rows.splice(from, 1); course.rows.splice(at, 0, row); }, "#n-" + row.id); }, 0);
       };
-      out.replaceChildren(h("p", { text: "Merge adds the courses you don't have yet. Replace swaps everything here for the backup." }),
-        h("div", { class: "acts" }, h("button", { type: "button", class: "sd-btn sd-primary", onclick: merge }, "Merge"), h("button", { type: "button", class: "sd-btn", onclick: replace }, "Replace everything")));
-    }
-    return h("div", { class: "ipanel" }, fileWell("impJson", ".json,application/json", read, "Choose a .json backup"), out);
-  }
-
-  function openImport(tab) {
-    const opener = document.activeElement;
-    const dlg = h("dialog", { class: "sd-dialog import", "aria-labelledby": "impTitle" });
-    const close = () => dlg.close();
-    const defs = [{ id: "cal", label: "OTU Calendar", make: calendarPanel }];
-    defs.push({ id: "json", label: "Backup (.json)", make: backupPanel });
-    const hasSchedule = Object.keys(OTUSuite.readSchedule().terms).length > 0;
-    let sel = defs.find((d) => d.id === tab) ? tab : hasSchedule ? "cal" : defs[1].id;
-    const tabs = defs.map((d) => ({ d, panel: h("div", { role: "tabpanel", id: "ip-" + d.id, "aria-labelledby": "it-" + d.id }, d.make(close)),
-      btn: h("button", { type: "button", class: "sd-tab", role: "tab", id: "it-" + d.id, "aria-controls": "ip-" + d.id, onclick: () => pick(d.id), onkeydown: (e) => {
-        const i = defs.indexOf(d), n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? defs.length - 1 : null;
-        if (n === null) return;
-        e.preventDefault(); pick(defs[(n + defs.length) % defs.length].id, true);
-      } }, d.label) }));
-    function pick(id, focus) {
-      sel = id;
-      tabs.forEach((t) => { const on = t.d.id === id; t.btn.setAttribute("aria-selected", String(on)); t.btn.tabIndex = on ? 0 : -1; t.panel.hidden = !on; if (on && focus) t.btn.focus(); });
-    }
-    dlg.append(
-      h("header", {}, h("h2", { id: "impTitle", text: "Import" }), h("button", { type: "button", class: "sd-x", "aria-label": "Close", onclick: close }, "×")),
-      h("div", { class: "sd-body" }, h("div", { class: "sd-tabs", role: "tablist", "aria-label": "Where to import from" }, tabs.map((t) => t.btn)), tabs.map((t) => t.panel)));
-    dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
-    dlg.addEventListener("close", () => { dlg.remove(); if (opener && document.contains(opener)) opener.focus(); });
-    document.body.append(dlg);
-    pick(sel);
-    dlg.showModal();
-    tabs.find((t) => t.d.id === sel).btn.focus();
+      const stop = () => { to = null; up(); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", stop);
+    });
+    handle.addEventListener("dragstart", (e) => e.preventDefault());
   }
 
   // ── start ─────────────────────────────────────────────────────────────────
   function init() {
     Store.load();
-    $("#btnAdd").addEventListener("click", addCourse);
-    $("#btnImport").addEventListener("click", () => openImport());
-    $("#btnSave").addEventListener("click", saveJson);
-    $("#sideToggle").addEventListener("click", () => {
-      const open = $("#side").classList.toggle("open");
-      $("#sideToggle").setAttribute("aria-expanded", String(open));
-    });
-    $("#nav").addEventListener("click", (e) => { if (e.target.closest("a")) closeSide(); });
-    addEventListener("hashchange", () => { closeSide(); if (ignoreHash === location.hash) { ignoreHash = null; return; } ignoreHash = null; render({ title: true }); });
-    // another tool or tab changed something we read or save
+    $("#skip").addEventListener("click", (e) => { e.preventDefault(); $("#main").focus(); scrollTo(0, 0); });
+    addEventListener("hashchange", () => render({ title: true }));
+    addEventListener("scroll", () => { if (current) current.onScroll(); }, { passive: true });
+    Views.phone.addEventListener("change", () => render());
+    // another tool or tab changed something we read or save. What was undoable here is out of date
+    // once another tab has saved over it.
     OTUSuite.onChange((key) => { if (key !== OTUSuite.KEYS.grades) render(); });
-    addEventListener("storage", (e) => { if (e.key === Store.KEY || e.key === null) { Store.load(); render(); } });
-
-    if (!(window.SiteDesign && SiteDesign.open)) {
-      const b = $("#btnTheme");
-      const set = (t) => {
-        document.documentElement.dataset.theme = t;
-        try { localStorage.setItem("gpatools.theme", t); } catch (e) { /* not saved */ }
-        b.textContent = t === "light" ? "Dark" : "Light";
-      };
-      b.hidden = false;
-      b.textContent = document.documentElement.dataset.theme === "light" ? "Dark" : "Light";
-      b.addEventListener("click", () => set(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
-    }
+    addEventListener("storage", (e) => { if (e.key === Store.KEY || e.key === null) { SuiteUI.clearUndo(); Store.load(); render(); } });
     render();
   }
 
-  return { init, render, afterEdit, go, toast, addCourse, deleteCourse, addFromCalendar, addFromPrereqFlow, gradeFromProgram, dismiss, loadSample, openImport };
+  return { init, render, redraw, go, change, quiet, refresh, deleteCourse, addFromCalendar, dismiss, loadSample, saveBackup, saveUnreadable, retryLoad, startFresh, dragRows };
 })();
 App.init();

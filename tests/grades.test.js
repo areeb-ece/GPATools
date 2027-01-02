@@ -26,7 +26,8 @@ test("marks: percentages, scores, excused, errors", () => {
   near(GT.parseMark("21.4/25").value, 85.6);
   near(GT.parseMark("=(21.4/25)*100").value, 85.6);
   near(GT.parseMark("11 / 15").value, 73.333333333);
-  assert.deepEqual(GT.parseMark("146"), { value: 146 }); // over 100: bonus inside the item
+  assert.deepEqual(GT.parseMark("110"), { value: 110 }); // over 100: extra credit inside the item
+  assert.deepEqual(GT.parseMark("120"), { value: 120 });
   assert.deepEqual(GT.parseMark(""), { empty: true });
   assert.deepEqual(GT.parseMark("EX"), { excused: true });
   assert.ok(GT.parseMark("abc").error);
@@ -412,4 +413,111 @@ test("courses with no code and no title aren't repeats of each other", () => {
   const g = GT.gpa([blank("a", "A"), blank("b", "D")]);
   near(g.gpa, 2.5);
   assert.deepEqual(g.excluded, {});
+});
+
+test("a mark over 120 is kept but not counted, with the likely fix", () => {
+  const slip = GT.parseMark("855");
+  assert.equal(slip.value, undefined);
+  assert.equal(slip.fix, "85.5");
+  assert.equal(slip.error, "855% is over 120, so it isn’t counted.");
+  assert.equal(GT.parseMark("25/20").error, "25/20 is 125%. That's over 120, so it isn’t counted.");
+  assert.equal(GT.parseMark("146").value, undefined);
+  const s = GT.rowStats(row({ weight: 20, count: 3, marks: ["855", "80", "110"] }));
+  assert.equal(s.graded, 2);
+  near(s.average, 95);
+  assert.deepEqual(s.errors.map((e) => [e.item, e.fix]), [[0, "85.5"]]);
+  assert.deepEqual(s.extra, [2]);
+});
+
+// MATH 1020U from the design: every number on its page
+const calc2 = () => course([
+  row({ name: "Quizzes", weight: 10, count: 5, drop: 1, marks: ["8/10", "6/10", "9/10", "", ""] }),
+  row({ name: "Assignments", weight: 20, count: 4, marks: ["17/20", "85", "", ""] }),
+  row({ name: "Labs", weight: 15, count: 5, marks: ["9.5/10", "10/10", "ex", "", ""] }),
+  row({ name: "Midterm", weight: 20, marks: ["72"] }),
+  row({ name: "Participation", weight: 5 }),
+  row({ name: "Final exam", weight: 30, isFinal: true, mustPass: 50 }),
+]);
+
+test("the ruler: MATH 1020U's letters, from the pass mark up", () => {
+  const ft = GT.finalTargets(calc2());
+  const r = GT.ruler(ft);
+  assert.equal(r.start, 40);
+  assert.deepEqual(r.spaces.map((s) => [s.letter, s.from, s.to]), [["F", 0, 50], ["B-", 50, 55.21], ["B", 55.21, 68.54], ["B+", 68.54, 78.54], ["A-", 78.54, 95.21], ["A", 95.21, 100]]);
+  assert.deepEqual(r.out, ["A+"]);
+  assert.equal(r.least, "B-");
+  assert.equal(r.sure, false); // only by passing the final
+  const res = GT.courseResult(calc2());
+  assert.equal(res.current.toFixed(2), "79.92");
+  assert.equal(res.projected.toFixed(2), "80.41");
+  assert.deepEqual([res.secured.toFixed(2), res.maximum.toFixed(2)], ["35.96", "91.96"]);
+});
+
+test("the ruler: one average on everything left, nothing in reach, and a letter already sure", () => {
+  const part = GT.ruler(GT.finalTargets(course([row({ name: "Midterm", weight: 30, marks: ["90"] })])));
+  assert.equal(part.start, 20);
+  assert.deepEqual(part.spaces.map((s) => s.letter), ["F", "D", "C", "C+", "B-", "B", "B+", "A-", "A", "A+"]);
+  assert.equal(part.spaces[1].from, 32.86);
+
+  const gone = GT.finalTargets(course([row({ weight: 80, marks: ["10"] }), row({ weight: 20, isFinal: true })]));
+  assert.deepEqual(GT.ruler(gone).spaces, [{ letter: "F", from: 0, to: 100 }]);
+  assert.equal(GT.ruler(gone).least, null);
+  assert.equal(gone.best, 28);
+
+  const sure = GT.ruler(GT.finalTargets(course([row({ weight: 80, marks: ["95"] }), row({ weight: 20, isFinal: true })])));
+  assert.equal(sure.least, "B");
+  assert.ok(sure.sure);
+  assert.equal(sure.spaces[0].letter, "B"); // no F: 76 is earned already
+
+  // a mark on the boundary earns the letter of its space
+  const c = calc2();
+  for (const s of GT.ruler(GT.finalTargets(c)).spaces.slice(1)) {
+    const filled = { ...c, rows: c.rows.map((x) => (x.isFinal ? { ...x, marks: [String(s.from)] } : x)) };
+    assert.equal(GT.courseResult(filled, { assume: 79.9166666667 }).letter, s.letter);
+  }
+  const failed = GT.finalTargets(course([row({ weight: 50, marks: ["30"], mustPass: 50 }), row({ weight: 50 })]));
+  assert.ok(failed.failed);
+  assert.equal(GT.ruler(failed), null);
+});
+
+test("what the answer aims for: the letter chosen, the one you're at, or a D", () => {
+  assert.equal(GT.aim({ letter: "A-" }, null), "A-");
+  assert.equal(GT.aim({ letter: "F" }, null), "D");
+  assert.equal(GT.aim({ letter: null }, null), "D");
+  assert.equal(GT.aim({ letter: "A-" }, "B"), "B");
+  assert.equal(GT.aim({ letter: "A-" }, "F"), "A-");
+  assert.equal(GT.aim({ letter: "A-" }, "junk"), "A-");
+});
+
+test("an outline as text goes in and comes back out", () => {
+  const o = GT.parseOutline("Labs, 20, 8\nQuizzes, 10%, 5, best 4\nMidterms\t30\t2\tranked 20/10\n\nFinal exam, 40, final, pass 50\nExtra, 3, bonus");
+  assert.equal(o.error, null);
+  assert.equal(o.total, 100);
+  assert.deepEqual(o.rows.map((r) => [r.name, r.weight, r.count, r.drop, r.isFinal, r.mustPass, r.isBonus]), [["Labs", 20, 8, 0, false, null, false], ["Quizzes", 10, 5, 1, false, null, false], ["Midterms", 30, 2, 0, false, null, false], ["Final exam", 40, 1, 0, true, 50, false], ["Extra", 3, 1, 0, false, null, true]]);
+  assert.deepEqual(o.rows[2].ranks, [20, 10]);
+  assert.deepEqual(GT.parseOutline(GT.formatOutline(o.rows)), o);
+  assert.equal(GT.parseOutline("Labs").error, "Labs needs a weight, such as 10.");
+  assert.equal(GT.parseOutline("Labs, ten").error, "Labs needs a weight, such as 10.");
+  assert.match(GT.parseOutline("Labs, 20, 2, best 4").error, /best 4/);
+  assert.match(GT.parseOutline("Labs, 20, 2, wrst 1").error, /wrst 1/);
+  assert.match(GT.parseOutline("Tests, 30, 2, ranked 20/5").error, /adding up to 30/);
+  assert.deepEqual(GT.parseOutline("  \n").rows, []);
+});
+
+test("a program's target: a failed course is taken again, and its F leaves the average", () => {
+  const fin = (code, letter, o) => course([], { code, final: { letter, percent: null }, term: "202609", ...o });
+  const mine = [fin("A 1000U", "A"), fin("B 1000U", "B"), fin("C 1000U", "A-"), fin("D 1000U", "F"), fin("E 1000U", "B+")];
+  const repeat = course([row({ weight: 50, marks: ["69.8"] }), row({ weight: 50, isFinal: true })], { code: "D 1000U", term: "202701" });
+  const list = ["A 1000U", "B 1000U", "C 1000U", "D 1000U", "E 1000U", ...Array.from({ length: 33 }, (_, i) => `Z ${2000 + i}U`)].map((code) => ({ code }));
+  const p = GT.programNeeds([...mine, repeat], list, 3, [], 3.5);
+  assert.equal(p.credits, 37 * 3);
+  near(p.needed, 3.5); // (3.5 × 41 − 14) ÷ 37
+  assert.deepEqual(p.repeating, ["D 1000U"]);
+  assert.equal(p.uneven, false);
+  // not started again yet: still one to take
+  assert.deepEqual(GT.programNeeds(mine, list, 3, [], 3.5).failed, ["D 1000U"]);
+  // passed by PrereqFlow's account, no grade here: nothing to count either way
+  assert.equal(GT.programNeeds(mine, list, 3, ["z 2000u"], 3.5).credits, 36 * 3);
+  // nothing left
+  assert.equal(GT.programNeeds([fin("A 1000U", "A")], [{ code: "A 1000U" }], 0, [], 3).needed, null);
 });

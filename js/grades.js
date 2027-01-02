@@ -1,4 +1,4 @@
-/* GPA/TOOLS grade engine. Pure functions, no DOM, no storage: shared by the page and the
+/* GPA Tools grade engine. Pure functions, no DOM, no storage: shared by the page and the
  * tests (node --test). Everything the page shows about a mark, a letter, a target or a
  * GPA comes from here.
  *
@@ -70,7 +70,15 @@
   }
 
   // ── marks ─────────────────────────────────────────────────────────────────
-  // → { value: percent } | { excused: true } | { empty: true } | { error }
+  // → { value: percent } | { excused: true } | { empty: true } | { error, over?, fix? }
+  // Over 100 and up to 120 counts, as extra credit. Over 120 is taken for a slip of the
+  // keyboard and isn't counted: fix is the mark it probably was (855 → 85.5).
+  const MOST = 120;
+  function checked(value, typed) {
+    if (value <= MOST + EPS) return { value };
+    const digits = /^(\d{3})%?$/.exec(typed);
+    return { over: value, error: `${typed.replace(/%$/, "")}${typed.includes("/") ? ` is ${+value.toFixed(2)}%. That's` : "% is"} over ${MOST}, so it isn’t counted.`, fix: digits ? String(+digits[1] / 10) : null };
+  }
   function parseMark(text) {
     let t = String(text === null || text === undefined ? "" : text).trim();
     if (t === "") return { empty: true };
@@ -80,10 +88,10 @@
     if ((m = /^\(?(\d+(?:\.\d+)?|\.\d+)\/(\d+(?:\.\d+)?|\.\d+)\)?(?:\*100)?$/.exec(t))) {
       const b = +m[2];
       if (b <= 0) return { error: "The score is out of 0." };
-      return { value: clean((+m[1] / b) * 100) };
+      return checked(clean((+m[1] / b) * 100), t);
     }
-    if ((m = /^(\d+(?:\.\d+)?|\.\d+)%?$/.exec(t))) return { value: +m[1] };
-    return { error: "Type a percentage (85), a score (17/20) or ex (excused)." };
+    if ((m = /^(\d+(?:\.\d+)?|\.\d+)%?$/.exec(t))) return checked(+m[1], t);
+    return { error: "Use 85, 17/20 or ex for excused." };
   }
 
   // ── one assessment row ────────────────────────────────────────────────────
@@ -118,7 +126,8 @@
       remainingW: clean(Math.max(0, rowW - gradedW)),
       average: gradedW > EPS ? clean((earned / gradedW) * 100) : null,
       complete: keep === 0 || used.length >= keep,
-      errors: parsed.map((p, i) => (p.error ? { item: i, error: p.error } : null)).filter(Boolean),
+      errors: parsed.map((p, i) => (p.error ? { item: i, error: p.error, fix: p.fix || null } : null)).filter(Boolean),
+      extra: parsed.map((p, i) => (p.value > 100 + EPS ? i : -1)).filter((i) => i >= 0), // over 100: extra credit
       graded: used.length, keep, excused, open, marks: graded, at,
     };
   }
@@ -253,8 +262,92 @@
       othersWeight: clean(otherW),
       assume: r.assume,
       floor: floor || null,
+      best: clean(at(100)), // the final mark if the subject scores 100
+      failed: r.failed.length > 0,
       targets,
     };
+  }
+
+  // The targets as a ruler: which letter each mark on the final earns. Letters that need no more
+  // than a better one fold into it (they'd all need the pass mark, or nothing).
+  //   { start, spaces: [{ letter, from, to }], least: "B-" | null, sure, out: ["A+"] }
+  // from is rounded up to the hundredth, as shown. start is the ten below the first useful mark,
+  // so a little of F is left. least is the letter the lowest useful mark gives; sure when it's
+  // already earned whatever the mark is.
+  function ruler(targets) {
+    if (!targets || targets.failed) return null;
+    const spaces = [], out = [];
+    let hi = 100;
+    for (const t of targets.targets) {
+      if (t.status === "unreachable" || t.needed === null || roundUp(t.needed) > 100) { out.push(t.letter); continue; }
+      const from = roundUp(t.needed);
+      if (from < hi || !spaces.length) { spaces.unshift({ letter: t.letter, from, to: hi }); hi = from; }
+      if (t.byFloor || from <= 0) break;
+    }
+    const low = spaces[0];
+    if (hi > 0) spaces.unshift({ letter: "F", from: 0, to: hi });
+    const first = spaces[0].to;
+    return { start: first >= 100 ? 0 : Math.max(0, Math.floor((first - 8) / 10) * 10), spaces, least: low ? low.letter : null, sure: !!low && low.from <= 0, out };
+  }
+
+  // The letter the answer is about: the one chosen for this course, else the one it's at now,
+  // else a D for a course at F or with no marks yet.
+  function aim(result, chosen) {
+    const now = result && result.letter && result.letter !== "F" ? result.letter : "D";
+    const b = chosen && band(chosen);
+    return b && b.points > 0 ? b.letter : now;
+  }
+
+  // ── a course outline as text ──────────────────────────────────────────────
+  // One assessment a line: name, weight, how many, then any of: best 4 · ranked 20/10 · final ·
+  // pass 50 · bonus. Commas, semicolons or tabs between them.
+  //   → { rows: [{ name, weight, count, drop, ranks, isFinal, mustPass, isBonus }], total, error }
+  // error names the first line that can't be read.
+  function parseOutline(text) {
+    const rows = [];
+    let error = null;
+    const fail = (m) => { if (!error) error = m; };
+    for (const line of String(text || "").split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const parts = line.split(/[,;\t]/).map((x) => x.trim()).filter((x, i) => x !== "" || i === 0);
+      const row = { name: parts.shift() || "", weight: 0, count: 1, drop: 0, ranks: null, isFinal: false, mustPass: null, isBonus: false };
+      const nm = row.name || "A line";
+      const w = /^(\d+(?:\.\d+)?|\.\d+)\s*%?$/.exec(parts[0] || "");
+      if (!row.name) fail("Every line starts with a name, such as Labs, 20, 8.");
+      if (!w) { fail(`${nm} needs a weight, such as 10.`); rows.push(row); continue; }
+      row.weight = +w[1];
+      parts.shift();
+      const c = /^(\d+)$/.exec(parts[0] || "");
+      if (c) { row.count = Math.min(60, Math.max(1, +c[1])); parts.shift(); }
+      for (const p of parts) {
+        let m;
+        if ((m = /^best\s+(\d+)$/i.exec(p))) { if (+m[1] >= 1 && +m[1] <= row.count) row.drop = row.count - +m[1]; else fail(`${nm}: best ${m[1]} needs at least ${m[1]} marks.`); }
+        else if ((m = /^ranked\s+([\d.]+(?:\s*\/\s*[\d.]+)+)$/i.exec(p))) row.ranks = m[1].split("/").map(Number);
+        else if (/^final$/i.test(p)) row.isFinal = true;
+        else if ((m = /^pass\s+(\d+(?:\.\d+)?)\s*%?$/i.exec(p)) && +m[1] > 0) row.mustPass = +m[1];
+        else if (/^bonus$/i.test(p)) row.isBonus = true;
+        else fail(`${nm}: “${p}” isn’t one of best 4, final, pass 50 or bonus.`);
+      }
+      if (row.ranks) {
+        if (row.ranks.length === row.count - row.drop && Math.abs(row.ranks.reduce((a, b) => a + b, 0) - row.weight) < 0.01) { /* they fit */ }
+        else { row.ranks = null; fail(`${nm}: the ranked weights need one for each mark that counts, adding up to ${row.weight}.`); }
+      }
+      rows.push(row);
+    }
+    return { rows, total: clean(rows.reduce((a, r) => a + (r.isBonus ? 0 : r.weight), 0)), error };
+  }
+  function formatOutline(rows) {
+    return (rows || []).map((r) => {
+      const count = Math.max(1, Math.floor(num(r.count, 1))), drop = Math.min(count - 1, Math.floor(num(r.drop)));
+      const out = [String(r.name || "").replace(/[,;\t]/g, " ").trim(), String(clean(num(r.weight)))];
+      if (count > 1) out.push(String(count));
+      if (drop > 0) out.push("best " + (count - drop));
+      if (Array.isArray(r.ranks) && r.ranks.length === count - drop && r.ranks.length > 1) out.push("ranked " + r.ranks.map((x) => clean(num(x))).join("/"));
+      if (r.isFinal) out.push("final");
+      if (r.mustPass) out.push("pass " + r.mustPass);
+      if (r.isBonus) out.push("bonus");
+      return out.join(", ");
+    }).join("\n");
   }
 
   // ── codes and terms ───────────────────────────────────────────────────────
@@ -326,5 +419,35 @@
     return clean((target * (cr + credits) - qp) / credits);
   }
 
-  return { SCALE, roundUp, showMark, standing, letterFor, band, parseMark, rowStats, courseResult, finalTargets, normCode, courseKey, gpa, neededGpa };
+  // ── a program and a target cGPA ───────────────────────────────────────────
+  // What the courses left in a program have to average for a cGPA of target.
+  //   list: [{ code }] the program's courses; slots: electives not chosen yet;
+  //   completed: [codes] passed, by PrereqFlow's account, without a grade here.
+  // A course is done once it has a finished grade that isn't an F. One that was failed is still
+  // left: it's taken again, and the better attempt counts in place of the F. Courses not started
+  // count as 3 credits.
+  //   → { credits, needed, failed: [codes], repeating: [codes], uneven }
+  // uneven: some course left has other than 3 credits.
+  function programNeeds(courses, list, slots, completed, target, opts = {}) {
+    const official = gpa(courses, opts);
+    const done = new Set((completed || []).map(normCode));
+    const drop = new Set(), failed = [], repeating = [];
+    let credits = 3 * num(slots), uneven = false;
+    for (const { code } of list) {
+      const k = normCode(code), mine = courses.filter((c) => c.code && c.counts !== false && normCode(c.code) === k);
+      const best = mine.find((c) => official.counted.has(c.id));
+      const r = best && courseResult(best, opts);
+      if (r && r.points > 0) continue;
+      if (!best && done.has(k)) continue;
+      const open = mine.find((c) => !courseResult(c, opts).complete);
+      if (best) { drop.add(best.id); (open ? repeating : failed).push(k); }
+      const cr = open ? num(open.credits, 3) : best ? num(best.credits, 3) : 3;
+      if (cr !== 3) uneven = true;
+      credits += cr;
+    }
+    const kept = drop.size ? gpa(courses.filter((c) => !drop.has(c.id)), opts) : official;
+    return { credits: clean(credits), needed: target === null || target === undefined ? null : neededGpa(kept, credits, target), failed, repeating, uneven };
+  }
+
+  return { ruler, aim, parseOutline, formatOutline, programNeeds, MOST, SCALE, roundUp, showMark, standing, letterFor, band, parseMark, rowStats, courseResult, finalTargets, normCode, courseKey, gpa, neededGpa };
 });
